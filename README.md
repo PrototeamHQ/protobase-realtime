@@ -83,7 +83,6 @@ See [Presence reports](#presence-reports).
 - **Nothing kept.** No history, no replay, no database, no app logic. The only timers and retries the relay runs are
   those of presence reports, the expiry of live tokens and the reconnects to changes services.
 
-<gap>Clients behind proxies that block WebSockets cannot connect because a server-sent events transport is not implemented.</gap>
 <gap>The relay cannot run as several instances sharing connections because clustering is not implemented.</gap>
 <gap>The relay cannot drop a half-open connection that never sends again because liveness checks are not implemented.</gap>
 <gap>The relay cannot report per-app message counts because metrics are not implemented.</gap>
