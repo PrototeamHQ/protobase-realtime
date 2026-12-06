@@ -1,7 +1,7 @@
 # Pushing a tag v1.2.3 publishes the container image ghcr.io/prototeamhq/protobase-realtime:1.2.3 for linux/amd64 and
 # linux/arm64, beside the release release.yml creates; a prerelease tag such as v1.3.0-rc.1 publishes 1.3.0-rc.1. No
 # tag is ever `latest`, and a version that is already published is never overwritten. Running it by hand publishes an
-# existing tag, such as one pushed before this workflow existed; release.yml calls it with the tag it creates by hand.
+# existing tag, such as one pushed before this workflow existed; release.yml calls it with the tag it creates.
 name: image
 
 on:
