@@ -2,9 +2,8 @@ name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  # auto-merge-approvals starts it after each merge, as a merge with GITHUB_TOKEN starts no workflow.
+  # The release workflow runs these checks on every push to main before it releases.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -25,6 +24,9 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --prefix tests/phoenixjs
+      # The release workflow's next-version computation.
+      - run: npm ci --prefix scripts/release
+      - run: node --test scripts/release/*.test.mjs
       - name: Test
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }

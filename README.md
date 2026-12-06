@@ -491,20 +491,33 @@ which say where they came from.
 
 ### Releasing
 
-Cutting a release is running `.github/workflows/release.yml` by hand on `main` with the version `vX.Y.Z`, for example
-`gh workflow run release.yml --ref main -f version=v1.2.3`, or pushing that tag from `main`. Run by hand, it refuses a
-version that is not `vX.Y.Z` or whose tag exists, and creates the tag at `main`'s head before it builds anything. Either
-way, it then builds every asset with `scripts/build-release.sh`, checks them against `SHA256SUMS` and creates the
-release `vX.Y.Z` with them attached, using only the workflow's own token; a tag such as `v1.3.0-rc.1` makes a prerelease. The assets are
-`protobase-realtime-<GOOS>-<GOARCH>` (`.exe` on Windows) for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and
-windows/amd64, plus `SHA256SUMS`, each at
+Pull request titles follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix: ...`,
+`feat: ...` or `feat!: ...` for a breaking change, as `.github/workflows/pr-title.yml` checks: a pull request lands
+squash-merged under its title with each commit's message as a `* ` item of the body, or, with a single commit, under
+that commit's message, which then follows Conventional Commits too. Every push to `main` that holds a fix, feature or
+breaking change since the last release is released by `.github/workflows/release.yml`. Once the checks pass, it computes the next version from those
+commits with `scripts/release/main.mjs` (below 1.0 a breaking change bumps the minor and anything else the patch),
+creates the tag `vX.Y.Z` at the pushed commit, builds every asset with `scripts/build-release.sh`, checks them against
+`SHA256SUMS` and creates the release `vX.Y.Z` with them attached, using only the workflow's own token. Running it by
+hand on `main` without a tag releases `main`'s head the same way; with an existing tag, for example
+`gh workflow run release.yml --ref main -f tag=v1.2.3`, it publishes that tag's release and image again, each refusing
+one already published. Pushing a tag `vX.Y.Z` from `main` releases it too, and a tag such as `v1.3.0-rc.1` makes a
+prerelease. The assets are `protobase-realtime-<GOOS>-<GOARCH>` (`.exe` on Windows) for linux/amd64, linux/arm64,
+darwin/amd64, darwin/arm64 and windows/amd64, plus `SHA256SUMS`, each at
 `https://github.com/PrototeamHQ/protobase-realtime/releases/download/v<version>/<asset>`. Pull requests run the same build and
 check, publishing nothing.
 
-A pushed tag runs `.github/workflows/image.yml`, and a release run by hand calls it, which pushes the container image
-`ghcr.io/prototeamhq/protobase-realtime:<version>` for linux/amd64 and linux/arm64 with the workflow's own token and
-refuses a version already published. Running it by hand with an existing tag publishes that tag. Pull requests build
-both platforms, pushing nothing.
+A pushed tag runs `.github/workflows/image.yml`, and a release the workflow tags calls it, which pushes the container
+image `ghcr.io/prototeamhq/protobase-realtime:<version>` for linux/amd64 and linux/arm64 with the workflow's own token
+and refuses a version already published. Running it by hand with an existing tag publishes that tag. Pull requests
+build both platforms, pushing nothing.
+
+The next version and the release script's tests:
+
+```sh
+npm ci --prefix scripts/release
+node scripts/release/main.mjs && node --test scripts/release/*.test.mjs
+```
 
 The release build and check, as pull requests run them:
 
