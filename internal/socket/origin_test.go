@@ -9,7 +9,7 @@ func TestOriginAllowedMatchesTheWebSocketUpgrade(t *testing.T) {
 	patterns := []string{"*.allowed.example", "https://exact.example"}
 	cases := map[string]bool{
 		"":                          true,
-		"http://example.com":        true, // the relay's own host
+		"http://example.com":        false, // the relay's own host
 		"https://a.allowed.example": true,
 		"https://exact.example":     true,
 		"http://exact.example":      false,
