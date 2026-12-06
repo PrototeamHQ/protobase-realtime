@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// originAllowed checks a browser's origin as the WebSocket upgrade does: a request without one, the relay's own
-// host, and the app's origin patterns, hosts or scheme://host, pass.
+// originAllowed checks a browser's origin for the WebSocket upgrade and the server-sent events alike: a request
+// without one and the app's origin patterns, hosts or scheme://host, pass. The relay's own host does not: one relay
+// may answer under several apps' hosts, so a page on one of them must not pass for another app's ticket.
 func originAllowed(r *http.Request, patterns []string) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
@@ -17,9 +18,6 @@ func originAllowed(r *http.Request, patterns []string) bool {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return false
-	}
-	if strings.EqualFold(r.Host, u.Host) {
-		return true
 	}
 	for _, pattern := range patterns {
 		target := u.Host

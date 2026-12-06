@@ -143,8 +143,9 @@ serves one app, `chat`, and the list after it explains each field.
 
 - `id`: 1 to 64 of `a-z`, `0-9`, `_` and `-`.
 - `api_keys`, `ticket_keys`: lists, so a key rotates without downtime: add the new key, move the app over, drop the old.
-- `origins`: the browser origins allowed to connect, as host patterns (`*.example.com`) or `scheme://host`. The relay's
-  own host is always allowed, and clients that send no `Origin`, such as native apps, are not checked.
+- `origins`: the browser origins allowed to connect, as host patterns (`*.example.com`) or `scheme://host`. They are the
+  only browsers allowed, the relay's own host included, so one relay can answer under several apps' hosts; clients that
+  send no `Origin`, such as native apps, are not checked.
 - `client_events` (optional): the events signed-in clients may send each other (see below); without it, clients send
   nothing.
   - `events`: the direct events, sent on the `relay` topic, by event name: the event's `schema` (a JSON schema, draft

@@ -50,6 +50,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.Errors.Recover(t.App)
+	if !originAllowed(r, app.Config().Origins) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
 	writeCtx, abort := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer abort()
 	out := newSink(abort)
@@ -58,7 +62,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer app.Unregister(conn)
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: app.Config().Origins})
+	// Checked above: the library's own check would also let the relay's own host through.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
