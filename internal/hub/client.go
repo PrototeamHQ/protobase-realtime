@@ -57,8 +57,8 @@ func declaredOn(events *config.ClientEvents, channel, event string) *config.Even
 }
 
 // admitChannel admits an event on a channel against the events declared for the channel's resource.
-func (a *App) admitChannel(c *Conn, channel, event string, payload json.RawMessage) (limits, string) {
-	events := a.Config().ClientEvents
+func admitChannel(c *Conn, events *config.ClientEvents, channel, event string,
+	payload json.RawMessage) (limits, string) {
 	declared := declaredOn(events, channel, event)
 	return admit(c, events, rateKey{resource: config.Resource(channel), event: event}, declared, payload)
 }
@@ -170,7 +170,8 @@ func (a *App) Relay(c *Conn, channel, event string, payload json.RawMessage, now
 	if declaredOn(cfg.ClientEvents, channel, event) == nil && open {
 		return a.relayOpen(c, channel, event, payload, now)
 	}
-	l, code := a.admitChannel(c, channel, event, payload)
+	// One snapshot of the app's configuration decides both the event's declaration and its limits.
+	l, code := admitChannel(c, cfg.ClientEvents, channel, event, payload)
 	if code != "" {
 		return code
 	}
