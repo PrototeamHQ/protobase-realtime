@@ -20,6 +20,10 @@ type joined struct {
 	ref *string
 	// interest is nil while the socket has not said what it views: then nothing is filtered.
 	interest set[string]
+	// hears is set once the socket got an open channel's presence state, so it gets the changes after it;
+	// presenceKey is what its own presence there is listed under.
+	hears       bool
+	presenceKey string
 }
 
 // sees reports whether a message about a key reaches this joined socket. An empty key reaches everyone.

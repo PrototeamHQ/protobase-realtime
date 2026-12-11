@@ -29,13 +29,22 @@ func startOpen(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// joinOpen joins an open channel, which answers with its presence state after the reply.
+func (c *client) joinOpen(topic string) {
+	c.t.Helper()
+	c.join(topic)
+	if got := c.read(); !strings.HasPrefix(got, `[null,null,"`+topic+`","presence_state",`) {
+		c.t.Fatalf("join %s: %s", topic, got)
+	}
+}
+
 func TestAnOpenChannelCarriesAnyEventFromAnAnonymousSession(t *testing.T) {
 	srv := startOpen(t)
 	anon := connect(t, srv, appA, person{"", "anon-1", nil})
 	other := connect(t, srv, appA, person{"u2", "s2", []string{"sb:room", "room"}})
 	command(t, srv, appA, "/channels/add", `{"channel":"sb:room","sessions":["anon-1"]}`)
-	anon.join("sb:room")
-	other.join("sb:room")
+	anon.joinOpen("sb:room")
+	other.joinOpen("sb:room")
 	other.join("room")
 
 	// Larger than any declared event may be, within an open channel's limit.
@@ -52,5 +61,41 @@ func TestAnOpenChannelCarriesAnyEventFromAnAnonymousSession(t *testing.T) {
 	other.send(`["1","3","room","cursor-pos",{}]`)
 	if got := other.read(); !strings.Contains(got, `"reason":"event_not_allowed"`) {
 		t.Fatalf("a channel the app did not open: %s", got)
+	}
+}
+
+// Phoenix's own Presence, from the stock JavaScript client, follows an open channel's presence state and changes.
+func TestPhoenixPresenceFollowsAnOpenChannel(t *testing.T) {
+	srv := startOpen(t)
+	endpoint := "ws" + strings.TrimPrefix(srv.URL, "http") + "/socket"
+	cmd, next := runNode(t, "phoenixjs/presence.mjs", endpoint,
+		issue(t, appA, person{"u1", "s1", []string{"sb:room"}}), issue(t, appA, person{"", "anon-2", []string{"sb:room"}}))
+	if s := next(); s.Step != "sync" || string(s.Detail) != `[{"key":"ann","names":["Ann"]}]` {
+		t.Fatalf("got %+v", s)
+	}
+	if s := next(); s.Step != "sync" || string(s.Detail) != `[]` {
+		t.Fatalf("the tracker's close: %+v", s)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAClosedSocketsPresenceLeavesItsChannel(t *testing.T) {
+	srv := startOpen(t)
+	tracker := connect(t, srv, appA, person{"u1", "s1", []string{"sb:room"}})
+	listener := connect(t, srv, appA, person{"u2", "s2", []string{"sb:room"}})
+	tracker.send(`["1","1","sb:room","phx_join",{"presence":{"key":"ann"}}]`)
+	tracker.read()
+	tracker.read()
+	listener.joinOpen("sb:room")
+	tracker.send(`["1","2","sb:room","presence_track",{"name":"Ann"}]`)
+	if got := listener.read(); !strings.HasPrefix(got, `[null,null,"sb:room","presence_diff",{"joins":{"ann":{"metas":[{"name":"Ann","phx_ref":"`) ||
+		!strings.HasSuffix(got, `"}]}},"leaves":{}}]`) {
+		t.Fatalf("got %s", got)
+	}
+	tracker.ws.CloseNow()
+	if got := listener.read(); !strings.HasPrefix(got, `[null,null,"sb:room","presence_diff",{"joins":{},"leaves":{"ann":`) {
+		t.Fatalf("got %s", got)
 	}
 }

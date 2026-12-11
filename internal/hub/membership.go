@@ -20,9 +20,16 @@ func (a *App) Join(c *Conn, channel string, ref *string, viewing []string) error
 	if _, ok := c.allowed[channel]; !ok {
 		return ErrNotMember
 	}
-	c.joined[channel] = &joined{ref: ref, interest: interestSet(viewing)}
-	add(a.byChannel, channel, c)
+	a.enter(c, channel, &joined{ref: ref, interest: interestSet(viewing)})
 	return nil
+}
+
+// enter joins a socket to a channel. Joining again starts over, so a presence of the earlier join leaves. Called
+// under the mutex.
+func (a *App) enter(c *Conn, channel string, j *joined) {
+	a.untrack(c, channel)
+	c.joined[channel] = j
+	add(a.byChannel, channel, c)
 }
 
 // Leave leaves a channel; leaving one not joined does nothing.
@@ -32,11 +39,12 @@ func (a *App) Leave(c *Conn, channel string) {
 	a.part(c, channel)
 }
 
-// part takes a socket off a channel it joined. A channel nobody is joined to any longer drops its rate. Called under
-// the mutex.
+// part takes a socket off a channel it joined, and its presence there leaves. A channel nobody is joined to any
+// longer drops its rate. Called under the mutex.
 func (a *App) part(c *Conn, channel string) {
 	delete(c.joined, channel)
 	remove(a.byChannel, channel, c)
+	a.untrack(c, channel)
 	if a.byChannel[channel] == nil {
 		delete(a.channelRates, channel)
 	}

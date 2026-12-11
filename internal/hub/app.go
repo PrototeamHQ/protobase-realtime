@@ -64,6 +64,8 @@ type App struct {
 	// deliver, nil when the app opens none.
 	channelRates map[string]*rate.Limiter
 	delivery     *rate.Limiter
+	// presences are who is present on each open channel where someone is.
+	presences map[string]*channelPresence
 	// closed remembers sessions the app closed for a ticket's lifetime, so a ticket issued before the close
 	// cannot reopen one.
 	closed *seen.Set
@@ -87,6 +89,7 @@ func NewApp(cfg config.App, presence Presence) *App {
 		people:       map[string]*person{},
 		presence:     presence,
 		channelRates: map[string]*rate.Limiter{},
+		presences:    map[string]*channelPresence{},
 		closed:       seen.New(ticket.MaxLifetime),
 	}
 	a.settings.Store(newSettings(cfg))
@@ -113,7 +116,7 @@ func (a *App) Register(t ticket.Ticket, sink Sink, now time.Time) (*Conn, error)
 	if len(a.conns) >= limits.Connections {
 		return nil, ErrFull
 	}
-	c := &Conn{ID: newConnID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
+	c := &Conn{ID: newID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
 		allowed: set[string]{}, joined: map[string]*joined{}}
 	for _, channel := range t.Channels {
 		c.allowed[channel] = struct{}{}
@@ -165,7 +168,8 @@ func (a *App) Connections() int {
 	return len(a.conns)
 }
 
-func newConnID() string {
+// newID mints a random id, for a socket or a presence.
+func newID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand.Read never returns an error
 	return base64.RawURLEncoding.EncodeToString(b)
