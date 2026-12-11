@@ -29,8 +29,17 @@ func (a *App) Join(c *Conn, channel string, ref *string, viewing []string) error
 func (a *App) Leave(c *Conn, channel string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.part(c, channel)
+}
+
+// part takes a socket off a channel it joined. A channel nobody is joined to any longer drops its rate. Called under
+// the mutex.
+func (a *App) part(c *Conn, channel string) {
 	delete(c.joined, channel)
 	remove(a.byChannel, channel, c)
+	if a.byChannel[channel] == nil {
+		delete(a.channelRates, channel)
+	}
 }
 
 // IsJoined reports whether the socket has joined the channel.
@@ -120,8 +129,7 @@ func (a *App) RemoveFromChannel(channel string, t Target) int {
 		if !ok {
 			continue
 		}
-		delete(c.joined, channel)
-		remove(a.byChannel, channel, c)
+		a.part(c, channel)
 		c.sink.Send(phoenix.Encode(phoenix.Frame{JoinRef: j.ref, Ref: j.ref, Topic: channel, Event: phoenix.Close}))
 	}
 	return len(conns)

@@ -51,9 +51,10 @@ but we don't recommend it. For example, here is a typing event for `conversation
   drops events these rules don't allow, and the sender is not told.
 - The relay adds the sender, the channel or recipient, and the server time to each event. It checks these itself.
   Anything the payload claims is passed on unchanged and never trusted.
-- Anonymous sessions can receive events but not send them.
+- Anonymous sessions can receive events but not send them, except on open channels.
 
-See [Client events](#client-events).
+An app can also open some channels, by the start of their names, for rooms where clients talk freely: any event a
+member sends reaches the room, and anonymous sessions may send too. Joining still takes the app's say. See [Client events](#client-events) and [Open channels](#open-channels).
 
 ### Presence
 
@@ -131,6 +132,7 @@ serves one app, `chat`, and the list after it explains each field.
         }
       },
       "presence": { "url": "https://chat.example.com/relay/presence", "key": "at least 32 characters", "grace_seconds": 30 },
+      "open_channels": { "prefixes": ["rooms:"], "bytes_per_second": 10485760 },
       "changes": "main",
       "limits": { "connections": 10000, "channels_per_ticket": 200, "request_bytes": 65536 }
     }
@@ -158,6 +160,10 @@ serves one app, `chat`, and the list after it explains each field.
   - `allow_any`: also let through every other valid event name, on any channel and as a direct event, with a 4096-byte
     cap and 10 a second (bursts of 20) per person over all undeclared events. Not recommended: the app then vouches for
     nothing its clients send.
+- `open_channels` (optional): opens the channels whose names start with one of `prefixes` (each 1 to 256 bytes); see
+  [Open channels](#open-channels). `bytes_per_second` is what the app's open channels may deliver each second, summed
+  over all of them: an event or presence change costs its frame's size times the sockets it reaches. Without it, no
+  channel is open.
 - `presence` (optional): turns on presence reports (see below). `url` receives them, with `key` as the bearer token;
   `grace_seconds` (0 to 3600) is how long a person who closed their last socket still counts as present.
 - `changes` (optional): the id of the changes service the app's [live queries](#live-queries) register with; without
@@ -385,23 +391,40 @@ named in `to` that joined the relay topic, when the sender shares a channel with
 [null, null, "relay", "client_event", { "from": { "user": "u1", "connection": "Zk3..." }, "to": "u2", "at": 1795200000000, "event": "ring", "payload": { "...": "as sent" } }]
 ```
 
-`from.user`, `channel`, `to` and `at` (milliseconds) are set by the relay; `from.connection` is an id the relay minted
-for the sending socket, never the sign-in session. Nobody whose `blocked` list names the sender gets their events,
+`from.user`, `channel`, `to` and `at` (milliseconds) are set by the relay; `from.user` is absent when an anonymous
+session sent on an open channel. `from.connection` is an id the relay minted for the sending socket, never the sign-in
+session. Nobody whose `blocked` list names the sender gets their events,
 and a `friends_only` person gets direct events from `friends` only; the sender is not told. A refusal is an `error`
 reply with one of these reasons, and a refused event reaches nobody:
 
 | Reason              | When                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------- |
-| `receive_only`      | The session is anonymous.                                                          |
+| `receive_only`      | The session is anonymous, and the channel is not open or the app declared the event. |
 | `invalid_event`     | The event is reserved or longer than 64 bytes.                                     |
-| `event_not_allowed` | The app did not declare the event for the channel's resource, or as a direct event, and does not allow any. |
-| `too_large`         | The payload is over the event's `max_bytes`.                                       |
-| `rate_limited`      | The person sent the event more often than its rate, counted over all their sockets. |
+| `event_not_allowed` | The app did not declare the event for the channel's resource, or as a direct event, does not allow any, and the channel is not open. |
+| `too_large`         | The payload is over the event's `max_bytes`, or over 256 KiB on an open channel.   |
+| `rate_limited`      | The person sent the event more often than its rate, counted over all their sockets; on an open channel, the channel or the app is over its limit. |
 | `invalid_payload`   | The payload does not match the event's schema.                                     |
 | `invalid_direct`    | A direct event is not `{"to": "<person>", "payload": {...}}`.                      |
 | `unreachable`       | The sender shares no channel with the person, or the person has no socket open.    |
 
 An event that fails its schema still counts against the rate, so a flood of invalid events stays cheap.
+
+### Open channels
+
+A channel whose name starts with one of the app's `open_channels` prefixes is open. Joining it still needs the
+person's channel list, from the ticket or `channels/add`, which also takes anonymous sessions by `sessions`. On an open
+channel, every joined socket, an anonymous session's included, may send any event that is valid and not declared for
+the channel's resource, and it arrives as a channel event. An event the app declared keeps its declaration, so opening
+a channel never loosens one. Channels that are not open keep only their declared events.
+
+Open channels are held to fixed limits, and the app to its own budget, so one busy room or app cannot starve the rest:
+
+- A payload is at most 256 KiB.
+- One channel takes 100 events a second, in bursts of 100, summed over all its senders.
+- Everything the app's open channels deliver comes from its `bytes_per_second`. An event that would take more than
+  is left is refused with `rate_limited` and reaches nobody; one that costs more than `bytes_per_second` is always
+  refused.
 
 ### Live queries
 

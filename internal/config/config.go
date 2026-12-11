@@ -26,6 +26,7 @@ type App struct {
 	Origins      []string      `json:"origins"`
 	ClientEvents *ClientEvents `json:"client_events"`
 	Presence     *Presence     `json:"presence"`
+	OpenChannels *OpenChannels `json:"open_channels"`
 	Limits       Limits        `json:"limits"`
 	// Changes names the changes service the app's live queries register with; without one they get no changes.
 	Changes string `json:"changes"`
@@ -95,6 +96,11 @@ func validate(app *App) error {
 	}
 	if app.ClientEvents != nil {
 		if err := validateClientEvents(app.ClientEvents, names.ValidEvent); err != nil {
+			return err
+		}
+	}
+	if app.OpenChannels != nil {
+		if err := validateOpenChannels(app.OpenChannels); err != nil {
 			return err
 		}
 	}

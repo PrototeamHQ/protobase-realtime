@@ -60,6 +60,10 @@ type App struct {
 	byChannel map[string]set[*Conn]
 	people    map[string]*person
 	presence  Presence
+	// channelRates are the rates of open channels someone joined; delivery is the budget of what open channels
+	// deliver, nil when the app opens none.
+	channelRates map[string]*rate.Limiter
+	delivery     *rate.Limiter
 	// closed remembers sessions the app closed for a ticket's lifetime, so a ticket issued before the close
 	// cannot reopen one.
 	closed *seen.Set
@@ -76,15 +80,17 @@ type Presence interface {
 // NewApp makes an app's hub; presence is nil when the app has no presence reports.
 func NewApp(cfg config.App, presence Presence) *App {
 	a := &App{
-		conns:     set[*Conn]{},
-		bySession: map[string]set[*Conn]{},
-		byUser:    map[string]set[*Conn]{},
-		byChannel: map[string]set[*Conn]{},
-		people:    map[string]*person{},
-		presence:  presence,
-		closed:    seen.New(ticket.MaxLifetime),
+		conns:        set[*Conn]{},
+		bySession:    map[string]set[*Conn]{},
+		byUser:       map[string]set[*Conn]{},
+		byChannel:    map[string]set[*Conn]{},
+		people:       map[string]*person{},
+		presence:     presence,
+		channelRates: map[string]*rate.Limiter{},
+		closed:       seen.New(ticket.MaxLifetime),
 	}
 	a.settings.Store(newSettings(cfg))
+	a.setDelivery(cfg.OpenChannels)
 	return a
 }
 
@@ -137,7 +143,7 @@ func (a *App) Unregister(c *Conn) {
 	delete(a.conns, c)
 	remove(a.bySession, c.Session, c)
 	for channel := range c.joined {
-		remove(a.byChannel, channel, c)
+		a.part(c, channel)
 	}
 	// A closed socket holds no membership, so a late call on it joins or reaches nothing.
 	c.joined = map[string]*joined{}

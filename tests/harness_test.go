@@ -107,6 +107,8 @@ func dial(t *testing.T, srv *httptest.Server, ticket string) *client {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ws.CloseNow() })
+	// Above the largest frame the relay sends, an open channel's event.
+	ws.SetReadLimit(1 << 20)
 	c := &client{t, ws, make(chan string, 64), make(chan error, 1)}
 	go func() {
 		for {

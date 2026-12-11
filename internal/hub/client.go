@@ -48,13 +48,18 @@ func (l limits) accepts(payload json.RawMessage) bool {
 	return l.event == nil || l.event.Accepts(payload)
 }
 
+// declaredOn returns the event declared for the channel's resource, or nil.
+func declaredOn(events *config.ClientEvents, channel, event string) *config.Event {
+	if events == nil {
+		return nil
+	}
+	return events.OnChannel(channel, event)
+}
+
 // admitChannel admits an event on a channel against the events declared for the channel's resource.
 func (a *App) admitChannel(c *Conn, channel, event string, payload json.RawMessage) (limits, string) {
 	events := a.Config().ClientEvents
-	var declared *config.Event
-	if events != nil {
-		declared = events.OnChannel(channel, event)
-	}
+	declared := declaredOn(events, channel, event)
 	return admit(c, events, rateKey{resource: config.Resource(channel), event: event}, declared, payload)
 }
 
@@ -113,8 +118,9 @@ func maxEventBytes(events *config.ClientEvents) int {
 	return largest
 }
 
+// sender names who sent a client event; User is empty for an anonymous session.
 type sender struct {
-	User       string `json:"user"`
+	User       string `json:"user,omitempty"`
 	Connection string `json:"connection"`
 }
 
@@ -152,8 +158,13 @@ func (a *App) spend(c *Conn, topic string, l limits, now time.Time) string {
 }
 
 // Relay delivers a channel event to the channel's other joined sockets, including the sender's other sockets, but
-// not to people who blocked the sender. It returns a refusal code, or "" once delivered.
+// not to people who blocked the sender. An event the app declared keeps its declaration; any other goes through on
+// an open channel. It returns a refusal code, or "" once delivered.
 func (a *App) Relay(c *Conn, channel, event string, payload json.RawMessage, now time.Time) string {
+	cfg := a.Config()
+	if declaredOn(cfg.ClientEvents, channel, event) == nil && cfg.OpenChannels.Holds(channel) {
+		return a.relayOpen(c, channel, event, payload, now)
+	}
 	l, code := a.admitChannel(c, channel, event, payload)
 	if code != "" {
 		return code

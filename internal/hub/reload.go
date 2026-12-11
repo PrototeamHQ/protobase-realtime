@@ -36,6 +36,7 @@ func (a *App) reconfigure(cfg config.App, presence Presence) {
 	a.settings.Store(newSettings(cfg))
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.setDelivery(cfg.OpenChannels)
 	if presence == a.presence {
 		return
 	}
