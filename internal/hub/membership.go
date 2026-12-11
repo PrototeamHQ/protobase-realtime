@@ -115,13 +115,19 @@ func (a *App) targets(t Target) set[*Conn] {
 	return out
 }
 
-// AddToChannel lets the targets' open sockets join a channel. It reports how many sockets it reached.
-func (a *App) AddToChannel(channel string, t Target) int {
+// AddToChannel lets the targets' open sockets join a channel, and send on it unless receiveOnly is set; adding again
+// replaces whether they may send. It reports how many sockets it reached.
+func (a *App) AddToChannel(channel string, t Target, receiveOnly bool) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	conns := a.targets(t)
 	for c := range conns {
 		c.allowed[channel] = struct{}{}
+		if receiveOnly {
+			c.receiveOnly[channel] = struct{}{}
+			continue
+		}
+		delete(c.receiveOnly, channel)
 	}
 	return len(conns)
 }
@@ -133,6 +139,7 @@ func (a *App) RemoveFromChannel(channel string, t Target) int {
 	conns := a.targets(t)
 	for c := range conns {
 		delete(c.allowed, channel)
+		delete(c.receiveOnly, channel)
 		j, ok := c.joined[channel]
 		if !ok {
 			continue

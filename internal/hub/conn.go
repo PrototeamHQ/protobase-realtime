@@ -11,7 +11,9 @@ type Conn struct {
 
 	// Guarded by the app's mutex.
 	allowed set[string]
-	joined  map[string]*joined
+	// receiveOnly are the allowed channels the socket may not send on.
+	receiveOnly set[string]
+	joined      map[string]*joined
 	// away is set while the client says it is suspended.
 	away bool
 }

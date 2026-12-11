@@ -190,3 +190,47 @@ func TestReloadResizesAndDropsTheBudget(t *testing.T) {
 		t.Fatalf("a channel the app closed again: %q", got)
 	}
 }
+
+func TestAReceiveOnlyMemberHearsButNeverSends(t *testing.T) {
+	a := openApp(t, 1<<20)
+	reader, _ := connect(t, a, "", "anon-1")
+	other, otherSink := connect(t, a, "u2", "s2", "sb:room", "conversations/1")
+	a.AddToChannel("sb:room", Target{Sessions: []string{"anon-1"}}, true)
+	a.AddToChannel("conversations/1", Target{Sessions: []string{"anon-1"}}, true)
+	joinOpen(t, a, reader, "sb:room", "")
+	joinOpen(t, a, reader, "conversations/1", "")
+	joinOpen(t, a, other, "sb:room", "")
+	refusals := map[string]string{
+		"event": a.Relay(reader, "sb:room", "wave", []byte(`{}`), at),
+		"track": a.Track(reader, "sb:room", []byte(`{}`), at),
+		"open":  a.Relay(reader, "conversations/1", "offer", []byte(`{}`), at),
+	}
+	for name, got := range refusals {
+		if got != RefusedReceiveOnly {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+	if len(otherSink.frames) != 2 {
+		t.Fatalf("a refused send arrived: %v", otherSink.frames)
+	}
+	a.AddToChannel("sb:room", Target{Sessions: []string{"anon-1"}}, false)
+	if got := a.Relay(reader, "sb:room", "wave", []byte(`{}`), at); got != "" {
+		t.Fatalf("adding again with send did not let it send: %q", got)
+	}
+}
+
+func TestAReceiveOnlyPersonSendsNoDeclaredEvent(t *testing.T) {
+	a := testApp("a", declared(t))
+	c, _ := connect(t, a, "u1", "s1")
+	a.AddToChannel("conversations/1", Target{Users: []string{"u1"}}, true)
+	join(t, a, c, "conversations/1")
+	if got := a.Relay(c, "conversations/1", "typing", []byte(`{"thread":"t"}`), at); got != RefusedReceiveOnly {
+		t.Fatalf("got %q", got)
+	}
+	a.RemoveFromChannel("conversations/1", Target{Users: []string{"u1"}})
+	a.AddToChannel("conversations/1", Target{Users: []string{"u1"}}, false)
+	join(t, a, c, "conversations/1")
+	if got := a.Relay(c, "conversations/1", "typing", []byte(`{"thread":"t"}`), at); got != "" {
+		t.Fatalf("a removal kept the channel receive-only: %q", got)
+	}
+}

@@ -117,7 +117,7 @@ func (a *App) Register(t ticket.Ticket, sink Sink, now time.Time) (*Conn, error)
 		return nil, ErrFull
 	}
 	c := &Conn{ID: newID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
-		allowed: set[string]{}, joined: map[string]*joined{}}
+		allowed: set[string]{}, receiveOnly: set[string]{}, joined: map[string]*joined{}}
 	for _, channel := range t.Channels {
 		c.allowed[channel] = struct{}{}
 	}
@@ -151,6 +151,7 @@ func (a *App) Unregister(c *Conn) {
 	// A closed socket holds no membership, so a late call on it joins or reaches nothing.
 	c.joined = map[string]*joined{}
 	c.allowed = set[string]{}
+	c.receiveOnly = set[string]{}
 	if c.Anonymous {
 		return
 	}

@@ -18,10 +18,10 @@ func TestAddLetsOpenSocketsJoin(t *testing.T) {
 	a := testApp("a", nil)
 	c, _ := connect(t, a, "u1", "s1")
 	anon, _ := connect(t, a, "", "anon-1")
-	if n := a.AddToChannel("room", Target{Users: []string{"u1", "nobody"}, Sessions: []string{"anon-1"}}); n != 2 {
+	if n := a.AddToChannel("room", Target{Users: []string{"u1", "nobody"}, Sessions: []string{"anon-1"}}, false); n != 2 {
 		t.Fatalf("reached %d", n)
 	}
-	a.AddToChannel("room", Target{Users: []string{"u1"}})
+	a.AddToChannel("room", Target{Users: []string{"u1"}}, false)
 	join(t, a, c, "room")
 	join(t, a, anon, "room")
 }

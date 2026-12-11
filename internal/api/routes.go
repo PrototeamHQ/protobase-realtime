@@ -24,8 +24,8 @@ func Mount(mux *http.ServeMux, h *hub.Hub, now func() time.Time, errs *errreport
 		mux.Handle("POST "+path, recovering{command: command, errs: errs})
 	}
 	handle(PublishPath, &publish{hub: h, ids: seen.New(PublishIDWindow), now: now})
-	handle(AddToChannelPath, &members{hub: h, change: (*hub.App).AddToChannel})
-	handle(RemoveFromChannelPath, &members{hub: h, change: (*hub.App).RemoveFromChannel})
+	handle(AddToChannelPath, &members{hub: h, change: addToChannel})
+	handle(RemoveFromChannelPath, &members{hub: h, change: removeFromChannel})
 	handle(CloseSessionPath, &closeSession{hub: h, now: now})
 	handle(RulesPath, &rules{hub: h})
 }

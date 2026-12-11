@@ -151,6 +151,9 @@ func (a *App) spend(c *Conn, topic string, l limits, now time.Time) string {
 	if _, ok := c.joined[topic]; !ok {
 		return RefusedNotJoined
 	}
+	if has(c.receiveOnly, topic) {
+		return RefusedReceiveOnly
+	}
 	if !a.people[c.User].allow(l, now) {
 		return RefusedRate
 	}

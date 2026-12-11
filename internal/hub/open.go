@@ -64,6 +64,9 @@ func (a *App) spendChannel(c *Conn, channel string, now time.Time) string {
 	if _, ok := c.joined[channel]; !ok {
 		return RefusedNotJoined
 	}
+	if has(c.receiveOnly, channel) {
+		return RefusedReceiveOnly
+	}
 	if !a.channelRate(channel).AllowN(now, 1) {
 		return RefusedRate
 	}

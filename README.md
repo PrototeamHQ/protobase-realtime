@@ -319,6 +319,10 @@ Sends `[null, null, channel, event, payload]`, the same bytes to every socket jo
 Changes the channel list of the people's (or sessions') open sockets. Removing closes the channel on sockets that
 joined it with `phx_close`. Tickets issued later carry the app's own list.
 
+`"send": false` on `channels/add` adds the people receive-only: they join and hear the channel, but every client event
+and presence track they send on it is refused with `receive_only`. Adding them again without it lets them send. A
+ticket's channels always let their people send, so give receive-only channels with `channels/add` only.
+
 ### `POST /apps/{app}/sessions/close`
 
 ```json
@@ -404,7 +408,7 @@ reply with one of these reasons, and a refused event reaches nobody:
 
 | Reason              | When                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------- |
-| `receive_only`      | The session is anonymous, and the channel is not open or the app declared the event. |
+| `receive_only`      | The session is anonymous, and the channel is not open or the app declared the event; or the app added the socket to the channel with `"send": false`. |
 | `invalid_event`     | The event is reserved or longer than 64 bytes.                                     |
 | `event_not_allowed` | The app did not declare the event for the channel's resource, or as a direct event, does not allow any, and the channel is not open. |
 | `too_large`         | The payload is over the event's `max_bytes`, or over 256 KiB on an open channel.   |
@@ -462,6 +466,7 @@ refused with:
 | Reason               | When                                                               |
 | -------------------- | ------------------------------------------------------------------ |
 | `event_not_allowed`  | The channel is not open.                                           |
+| `receive_only`       | The app added the socket to the channel with `"send": false`.      |
 | `too_large`          | The payload is over 10 KiB.                                        |
 | `too_many_presences` | 1000 sockets are present on the channel already.                   |
 | `rate_limited`       | The channel's rate or the app's budget is spent.                   |

@@ -127,6 +127,9 @@ func (a *App) Track(c *Conn, channel string, meta json.RawMessage, now time.Time
 	if !ok {
 		return RefusedNotJoined
 	}
+	if has(c.receiveOnly, channel) {
+		return RefusedReceiveOnly
+	}
 	present := a.presences[channel]
 	var earlier *tracked
 	if present != nil {
