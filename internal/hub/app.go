@@ -60,6 +60,15 @@ type App struct {
 	byChannel map[string]set[*Conn]
 	people    map[string]*person
 	presence  Presence
+	// channelRates are the rates of open channels someone sent on, swept once they are empty and refilled, as last
+	// at ratesSwept; delivery is the budget of what open channels deliver, nil when the app opens none.
+	channelRates map[string]*rate.Limiter
+	ratesSwept   time.Time
+	delivery     *rate.Limiter
+	// owed is what open channels delivered regardless of the budget, which the next delivery pays.
+	owed int
+	// presences are who is present on each open channel where someone is.
+	presences map[string]*channelPresence
 	// closed remembers sessions the app closed for a ticket's lifetime, so a ticket issued before the close
 	// cannot reopen one.
 	closed *seen.Set
@@ -76,15 +85,18 @@ type Presence interface {
 // NewApp makes an app's hub; presence is nil when the app has no presence reports.
 func NewApp(cfg config.App, presence Presence) *App {
 	a := &App{
-		conns:     set[*Conn]{},
-		bySession: map[string]set[*Conn]{},
-		byUser:    map[string]set[*Conn]{},
-		byChannel: map[string]set[*Conn]{},
-		people:    map[string]*person{},
-		presence:  presence,
-		closed:    seen.New(ticket.MaxLifetime),
+		conns:        set[*Conn]{},
+		bySession:    map[string]set[*Conn]{},
+		byUser:       map[string]set[*Conn]{},
+		byChannel:    map[string]set[*Conn]{},
+		people:       map[string]*person{},
+		presence:     presence,
+		channelRates: map[string]*rate.Limiter{},
+		presences:    map[string]*channelPresence{},
+		closed:       seen.New(ticket.MaxLifetime),
 	}
 	a.settings.Store(newSettings(cfg))
+	a.setDelivery(cfg.OpenChannels)
 	return a
 }
 
@@ -107,8 +119,8 @@ func (a *App) Register(t ticket.Ticket, sink Sink, now time.Time) (*Conn, error)
 	if len(a.conns) >= limits.Connections {
 		return nil, ErrFull
 	}
-	c := &Conn{ID: newConnID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
-		allowed: set[string]{}, joined: map[string]*joined{}}
+	c := &Conn{ID: newID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
+		allowed: set[string]{}, receiveOnly: set[string]{}, joined: map[string]*joined{}}
 	for _, channel := range t.Channels {
 		c.allowed[channel] = struct{}{}
 	}
@@ -137,11 +149,12 @@ func (a *App) Unregister(c *Conn) {
 	delete(a.conns, c)
 	remove(a.bySession, c.Session, c)
 	for channel := range c.joined {
-		remove(a.byChannel, channel, c)
+		a.part(c, channel)
 	}
 	// A closed socket holds no membership, so a late call on it joins or reaches nothing.
 	c.joined = map[string]*joined{}
 	c.allowed = set[string]{}
+	c.receiveOnly = set[string]{}
 	if c.Anonymous {
 		return
 	}
@@ -159,7 +172,8 @@ func (a *App) Connections() int {
 	return len(a.conns)
 }
 
-func newConnID() string {
+// newID mints a random id, for a socket or a presence.
+func newID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand.Read never returns an error
 	return base64.RawURLEncoding.EncodeToString(b)

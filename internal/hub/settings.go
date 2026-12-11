@@ -10,7 +10,11 @@ type settings struct {
 }
 
 func newSettings(cfg config.App) *settings {
-	return &settings{config: cfg, maxEventBytes: maxEventBytes(cfg.ClientEvents)}
+	largest := maxEventBytes(cfg.ClientEvents)
+	if cfg.OpenChannels != nil {
+		largest = max(largest, OpenEventBytes)
+	}
+	return &settings{config: cfg, maxEventBytes: largest}
 }
 
 // Config is the app's current configuration. Read it once per decision: a reload may swap it between two calls.

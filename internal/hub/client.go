@@ -48,13 +48,18 @@ func (l limits) accepts(payload json.RawMessage) bool {
 	return l.event == nil || l.event.Accepts(payload)
 }
 
-// admitChannel admits an event on a channel against the events declared for the channel's resource.
-func (a *App) admitChannel(c *Conn, channel, event string, payload json.RawMessage) (limits, string) {
-	events := a.Config().ClientEvents
-	var declared *config.Event
-	if events != nil {
-		declared = events.OnChannel(channel, event)
+// declaredOn returns the event declared for the channel's resource, or nil.
+func declaredOn(events *config.ClientEvents, channel, event string) *config.Event {
+	if events == nil {
+		return nil
 	}
+	return events.OnChannel(channel, event)
+}
+
+// admitChannel admits an event on a channel against the events declared for the channel's resource.
+func admitChannel(c *Conn, events *config.ClientEvents, channel, event string,
+	payload json.RawMessage) (limits, string) {
+	declared := declaredOn(events, channel, event)
 	return admit(c, events, rateKey{resource: config.Resource(channel), event: event}, declared, payload)
 }
 
@@ -113,8 +118,9 @@ func maxEventBytes(events *config.ClientEvents) int {
 	return largest
 }
 
+// sender names who sent a client event; User is empty for an anonymous session.
 type sender struct {
-	User       string `json:"user"`
+	User       string `json:"user,omitempty"`
 	Connection string `json:"connection"`
 }
 
@@ -145,6 +151,9 @@ func (a *App) spend(c *Conn, topic string, l limits, now time.Time) string {
 	if _, ok := c.joined[topic]; !ok {
 		return RefusedNotJoined
 	}
+	if has(c.receiveOnly, topic) {
+		return RefusedReceiveOnly
+	}
 	if !a.people[c.User].allow(l, now) {
 		return RefusedRate
 	}
@@ -152,9 +161,17 @@ func (a *App) spend(c *Conn, topic string, l limits, now time.Time) string {
 }
 
 // Relay delivers a channel event to the channel's other joined sockets, including the sender's other sockets, but
-// not to people who blocked the sender. It returns a refusal code, or "" once delivered.
+// not to people who blocked the sender. An event the app declared keeps its declaration, and on an open channel is
+// also held to the channel's rate and the app's budget; any other event goes through on an open channel. It returns
+// a refusal code, or "" once delivered.
 func (a *App) Relay(c *Conn, channel, event string, payload json.RawMessage, now time.Time) string {
-	l, code := a.admitChannel(c, channel, event, payload)
+	cfg := a.Config()
+	open := cfg.OpenChannels.Holds(channel)
+	if declaredOn(cfg.ClientEvents, channel, event) == nil && open {
+		return a.relayOpen(c, channel, event, payload, now)
+	}
+	// One snapshot of the app's configuration decides both the event's declaration and its limits.
+	l, code := admitChannel(c, cfg.ClientEvents, channel, event, payload)
 	if code != "" {
 		return code
 	}
@@ -168,10 +185,27 @@ func (a *App) Relay(c *Conn, channel, event string, payload json.RawMessage, now
 		Event: event, Payload: payload})
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if open && !a.channelRate(channel, now).AllowN(now, 1) {
+		return RefusedRate
+	}
+	return a.broadcast(c, channel, frame, open, now)
+}
+
+// broadcast queues a channel event on the channel's other joined sockets that take events from the sender. On an
+// open channel, its delivery to all of them comes from the app's budget, or it reaches nobody. Called under the
+// mutex.
+func (a *App) broadcast(c *Conn, channel string, frame []byte, open bool, now time.Time) string {
+	var to []*Conn
 	for other := range a.byChannel[channel] {
 		if other != c && a.accepts(other, c.User, false) {
-			other.sink.Send(frame)
+			to = append(to, other)
 		}
+	}
+	if open && !a.deliver(len(frame)*len(to), now) {
+		return RefusedRate
+	}
+	for _, other := range to {
+		other.sink.Send(frame)
 	}
 	return ""
 }

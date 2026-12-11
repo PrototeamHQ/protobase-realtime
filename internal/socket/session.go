@@ -35,6 +35,8 @@ func (s *session) handle(f phoenix.Frame) {
 		s.joinLive(f)
 	case names.LiveTopic(f.Topic) && f.Event == phoenix.Leave:
 		s.leaveLive(f)
+	case f.Event == phoenix.Join && s.app.OpenChannel(f.Topic):
+		s.joinOpen(f)
 	case f.Event == phoenix.Join:
 		s.join(f)
 	case !s.app.IsJoined(s.conn, f.Topic):
@@ -48,6 +50,10 @@ func (s *session) handle(f phoenix.Frame) {
 		s.direct(f)
 	case f.Event == names.Interest:
 		s.setInterest(f)
+	case f.Event == names.PresenceTrack:
+		s.track(f)
+	case f.Event == names.PresenceUntrack:
+		s.untrack(f)
 	default:
 		s.relay(f)
 	}

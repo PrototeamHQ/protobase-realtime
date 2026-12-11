@@ -143,6 +143,9 @@ func TestMembersAddAndRemove(t *testing.T) {
 	if len(sink.frames) != 1 || !strings.Contains(sink.frames[0], `"phx_close"`) {
 		t.Fatalf("got %v", sink.frames)
 	}
+	if _, out := post(t, srv, "/apps/a/channels/add", keyA, `{"channel":"news","users":["u1"],"send":false}`); out != `{"sockets":1}` {
+		t.Fatalf("receive-only: %s", out)
+	}
 	if status, _ := post(t, srv, "/apps/a/channels/add", keyA, `{"users":["u1"]}`); status != 400 {
 		t.Fatalf("no channel: %d", status)
 	}

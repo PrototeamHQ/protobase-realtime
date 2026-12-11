@@ -51,16 +51,19 @@ but we don't recommend it. For example, here is a typing event for `conversation
   drops events these rules don't allow, and the sender is not told.
 - The relay adds the sender, the channel or recipient, and the server time to each event. It checks these itself.
   Anything the payload claims is passed on unchanged and never trusted.
-- Anonymous sessions can receive events but not send them.
+- Anonymous sessions can receive events but not send them, except on open channels.
 
-See [Client events](#client-events).
+An app can also open some channels, by the start of their names, for rooms where clients talk freely: any event a
+member sends reaches the room, anonymous sessions may send too, and members see who else is there. Joining still
+takes the app's say. See [Client events](#client-events) and [Open channels](#open-channels).
 
 ### Presence
 
 Presence is the only thing the relay reports to the app. It tells the app when a person comes online, goes away or
 goes offline, combined over all their devices. Reports are debounced, batched and sent at least once. A report holds
-only the person, their status and when it started, never anything a client sent. The relay does not pass presence on
-to other users; the app decides who hears about it. For example, once every socket of `u1` has said it is away, the
+only the person, their status and when it started, never anything a client sent. The relay does not pass this presence
+on to other users; the app decides who hears about it. Open channels keep a presence of their own, which clients list
+themselves and every member sees. For example, once every socket of `u1` has said it is away, the
 app gets:
 
 ```json
@@ -131,6 +134,7 @@ serves one app, `chat`, and the list after it explains each field.
         }
       },
       "presence": { "url": "https://chat.example.com/relay/presence", "key": "at least 32 characters", "grace_seconds": 30 },
+      "open_channels": { "prefixes": ["rooms:"], "bytes_per_second": 10485760 },
       "changes": "main",
       "limits": { "connections": 10000, "channels_per_ticket": 200, "request_bytes": 65536 }
     }
@@ -158,6 +162,10 @@ serves one app, `chat`, and the list after it explains each field.
   - `allow_any`: also let through every other valid event name, on any channel and as a direct event, with a 4096-byte
     cap and 10 a second (bursts of 20) per person over all undeclared events. Not recommended: the app then vouches for
     nothing its clients send.
+- `open_channels` (optional): opens the channels whose names start with one of `prefixes` (each 1 to 256 bytes); see
+  [Open channels](#open-channels). `bytes_per_second` is what the app's open channels may deliver each second, summed
+  over all of them: an event or presence change costs its frame's size times the sockets it reaches. Without it, no
+  channel is open.
 - `presence` (optional): turns on presence reports (see below). `url` receives them, with `key` as the bearer token;
   `grace_seconds` (0 to 3600) is how long a person who closed their last socket still counts as present.
 - `changes` (optional): the id of the changes service the app's [live queries](#live-queries) register with; without
@@ -297,7 +305,8 @@ Sends `[null, null, channel, event, payload]`, the same bytes to every socket jo
   the recipient.
 - `channel`: 1 to 256 bytes, not `relay` or `phoenix`, the relay's and the protocol's own topics, and not starting
   with `live:`, which [live queries](#live-queries) use.
-- `event`: 1 to 64 bytes, not `heartbeat`, `interest`, `presence`, `client_event` or `phx_*`.
+- `event`: 1 to 64 bytes, not `heartbeat`, `interest`, `presence`, `presence_track`, `presence_untrack`,
+  `presence_state`, `presence_diff`, `client_event` or `phx_*`.
 - `payload`: a JSON object.
 - `about` (optional): only sockets that declared no interest, or declared this key.
 
@@ -309,6 +318,10 @@ Sends `[null, null, channel, event, payload]`, the same bytes to every socket jo
 
 Changes the channel list of the people's (or sessions') open sockets. Removing closes the channel on sockets that
 joined it with `phx_close`. Tickets issued later carry the app's own list.
+
+`"send": false` on `channels/add` adds the people receive-only: they join and hear the channel, but every client event
+and presence track they send on it is refused with `receive_only`. Adding them again without it lets them send. A
+ticket's channels always let their people send, so give receive-only channels with `channels/add` only.
 
 ### `POST /apps/{app}/sessions/close`
 
@@ -361,7 +374,9 @@ Frames are Phoenix V2 JSON text frames, `[join_ref, ref, topic, event, payload]`
 | Client sends                         | Relay answers                                                                 |
 | ------------------------------------ | ----------------------------------------------------------------------------- |
 | `heartbeat` on `phoenix`             | `ok`.                                                                         |
-| `phx_join` on a channel              | `ok` when the channel is in the person's list, else `error` `unauthorized`. An optional `{"viewing": [...]}` declares interest. |
+| `phx_join` on a channel              | `ok` when the channel is in the person's list, else `error` `unauthorized`. An optional `{"viewing": [...]}` declares interest. On an open channel, the presence state follows. |
+| `presence_track` `{...}` on an open channel | `ok`; lists or replaces the socket's presence there. See [Open channels](#open-channels). |
+| `presence_untrack` on an open channel | `ok`; takes the socket's presence off.                                       |
 | `phx_leave`                          | `ok`.                                                                         |
 | `interest` `{"viewing": [...]}`      | `ok`; replaces what the socket views in that channel (at most 32 keys of 128 bytes). |
 | any other event on a joined channel  | A channel event, below.                                                       |
@@ -385,23 +400,83 @@ named in `to` that joined the relay topic, when the sender shares a channel with
 [null, null, "relay", "client_event", { "from": { "user": "u1", "connection": "Zk3..." }, "to": "u2", "at": 1795200000000, "event": "ring", "payload": { "...": "as sent" } }]
 ```
 
-`from.user`, `channel`, `to` and `at` (milliseconds) are set by the relay; `from.connection` is an id the relay minted
-for the sending socket, never the sign-in session. Nobody whose `blocked` list names the sender gets their events,
+`from.user`, `channel`, `to` and `at` (milliseconds) are set by the relay; `from.user` is absent when an anonymous
+session sent on an open channel. `from.connection` is an id the relay minted for the sending socket, never the sign-in
+session. Nobody whose `blocked` list names the sender gets their events,
 and a `friends_only` person gets direct events from `friends` only; the sender is not told. A refusal is an `error`
 reply with one of these reasons, and a refused event reaches nobody:
 
 | Reason              | When                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------- |
-| `receive_only`      | The session is anonymous.                                                          |
+| `receive_only`      | The session is anonymous, and the channel is not open or the app declared the event; or the app added the socket to the channel with `"send": false`. |
 | `invalid_event`     | The event is reserved or longer than 64 bytes.                                     |
-| `event_not_allowed` | The app did not declare the event for the channel's resource, or as a direct event, and does not allow any. |
-| `too_large`         | The payload is over the event's `max_bytes`.                                       |
-| `rate_limited`      | The person sent the event more often than its rate, counted over all their sockets. |
+| `event_not_allowed` | The app did not declare the event for the channel's resource, or as a direct event, does not allow any, and the channel is not open. |
+| `too_large`         | The payload is over the event's `max_bytes`, or over 256 KiB on an open channel.   |
+| `rate_limited`      | The person sent the event more often than its rate, counted over all their sockets; on an open channel, the channel or the app is over its limit. |
 | `invalid_payload`   | The payload does not match the event's schema.                                     |
 | `invalid_direct`    | A direct event is not `{"to": "<person>", "payload": {...}}`.                      |
 | `unreachable`       | The sender shares no channel with the person, or the person has no socket open.    |
 
 An event that fails its schema still counts against the rate, so a flood of invalid events stays cheap.
+
+### Open channels
+
+A channel whose name starts with one of the app's `open_channels` prefixes is open. Joining it still needs the
+person's channel list, from the ticket or `channels/add`, which also takes anonymous sessions by `sessions`. On an open
+channel, every joined socket, an anonymous session's included, may send any event that is valid and not declared for
+the channel's resource, and it arrives as a channel event. An event the app declared keeps its declaration, so opening
+a channel never loosens one, and is held to the limits below as well. Channels that are not open keep only their declared events.
+
+Open channels are held to fixed limits, and the app to its own budget, so one busy room or app cannot starve the rest:
+
+- A payload is at most 256 KiB.
+- One channel takes 100 events a second, in bursts of 100, summed over all its senders. Leaving and joining again
+  does not refill it.
+- Everything the app's open channels deliver comes from its `bytes_per_second`. An event that would take more than
+  is left is refused with `rate_limited` and reaches nobody; one that costs more than `bytes_per_second` is always
+  refused.
+
+#### Presence on open channels
+
+Each socket joined to an open channel may list its presence there with a payload of its own, in the shape Phoenix
+Presence sends, which Phoenix's and compatible clients decode. A join may name the key the socket's presence is
+listed under, at most 128 bytes and none of the names every JavaScript object has, such as `constructor` or
+`__proto__`, on which Phoenix clients fail; without one, it is the socket's `from.connection` id. Otherwise, like a
+payload, the key is what the client says, never checked:
+
+```json
+["1", "1", "sb:room", "phx_join", { "presence": { "key": "ann" } }]
+["1", "2", "sb:room", "presence_track", { "name": "Ann" }]
+```
+
+The join's `ok` is followed by the channel's state, and every change after it reaches each socket that got the
+state, the tracking socket included. A change lists the presences that joined and those that left, both always
+present; a track that replaces the socket's presence lists the new one under `joins`, with `phx_ref_prev`, and the old
+one under `leaves`. `phx_ref` is set by the relay, and a client's own `phx_ref` or `phx_ref_prev` is dropped:
+
+```json
+[null, null, "sb:room", "presence_state", { "ann": { "metas": [{ "phx_ref": "Ab3...", "name": "Ann" }] } }]
+[null, null, "sb:room", "presence_diff", { "joins": { "ann": { "metas": [{ "phx_ref": "Ab3...", "name": "Ann" }] } }, "leaves": {} }]
+```
+
+A presence leaves on `presence_untrack`, when the socket leaves or joins the channel again, when the app removes it
+from the channel, and when the socket closes for any reason. A track takes one event from the channel's rate, and its
+change's delivery comes from the app's budget, as an event's does; a join's state comes from the budget too, and a
+join the budget cannot cover gets `error` `rate_limited`. A leave is always sent, and the next delivery the budget
+pays for pays for it too. A socket that joined a channel before a reload opened it tracks only once it joined again. A
+track is refused with:
+
+| Reason               | When                                                               |
+| -------------------- | ------------------------------------------------------------------ |
+| `event_not_allowed`  | The channel is not open.                                           |
+| `receive_only`       | The app added the socket to the channel with `"send": false`.      |
+| `too_large`          | The payload is over 10 KiB.                                        |
+| `too_many_presences` | 1000 sockets are present on the channel already, or the channel's state would grow past what `bytes_per_second` delivers to one joining socket. |
+| `not_joined`         | The socket joined the channel before it was open.                  |
+| `rate_limited`       | The channel's rate or the app's budget is spent.                   |
+
+A join refuses a key it does not take with `invalid_presence_key`. This presence is the channel's own: it is never
+reported to the app, and the app's [presence reports](#presence-reports) are unchanged.
 
 ### Live queries
 
