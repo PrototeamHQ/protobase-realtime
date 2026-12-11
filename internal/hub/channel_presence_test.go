@@ -303,3 +303,34 @@ func TestPresenceKeysThatEveryObjectHasAreRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStateBoundIsTheEncodedStateAndAComma(t *testing.T) {
+	a := openApp(t, 1<<20)
+	channel := "sb:<room&co>"
+	tracker, _ := connect(t, a, "u1", "s1", channel)
+	joiner, joinerSink := connect(t, a, "u2", "s2", channel)
+	if err := a.JoinOpen(joiner, channel, nil, nil, "", []byte("ok"), now); err != nil {
+		t.Fatal(err)
+	}
+	if empty := joinerSink.frames[1]; len(empty) != stateBytes(channel, nil) {
+		t.Fatalf("bound %d for %s", stateBytes(channel, nil), empty)
+	}
+	joinOpen(t, a, tracker, channel, "<ann>")
+	a.Track(tracker, channel, []byte(`{"name":"Ann & co"}`), now)
+	bound := stateBytes(channel, a.presences[channel])
+	if err := a.JoinOpen(joiner, channel, nil, nil, "", []byte("ok"), now); err != nil {
+		t.Fatal(err)
+	}
+	if state := joinerSink.frames[len(joinerSink.frames)-1]; len(state)+1 != bound {
+		t.Fatalf("bound %d for %s", bound, state)
+	}
+}
+
+func TestALongKeyCountsAsEncoded(t *testing.T) {
+	a := openApp(t, 600)
+	c, _ := connect(t, a, "u1", "s1", "sb:room")
+	joinOpen(t, a, c, "sb:room", strings.Repeat("k", MaxPresenceKeyLen))
+	if got := a.Track(c, "sb:room", []byte(`{}`), now); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}

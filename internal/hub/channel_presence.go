@@ -17,12 +17,10 @@ const (
 	MaxPresenceKeyLen = 128
 	// MaxChannelPresences caps how many sockets are present on one channel at once.
 	MaxChannelPresences = 1000
-	// escapedByte is the most one byte of a name takes once quoted in JSON, as in \u0026.
-	escapedByte = 6
-	// presenceOverhead is the most one presence adds to a state beyond its quoted key and its meta.
-	presenceOverhead = 16
-	// stateOverhead is the most a presence state's frame adds beyond its quoted channel and its presences.
-	stateOverhead = 34
+	// presenceOverhead is the most one presence adds to a state beyond its key, as JSON encodes it, and its meta.
+	presenceOverhead = 14
+	// stateOverhead is what a presence state's frame adds beyond its channel, as JSON encodes it, and its presences.
+	stateOverhead = 32
 )
 
 // RefusedPresenceFull refuses a track on a channel where MaxChannelPresences sockets are present already, or whose
@@ -51,8 +49,8 @@ type tracked struct {
 	meta json.RawMessage
 }
 
-// bytes bounds what the presence adds to its channel's state frame.
-func (t *tracked) bytes() int { return escapedByte*len(t.key) + len(t.meta) + presenceOverhead }
+// bytes bounds what the presence adds to its channel's state frame, at most one byte more than it does.
+func (t *tracked) bytes() int { return len(quote(t.key)) + len(t.meta) + presenceOverhead }
 
 // channelPresence is who is present on an open channel, one presence per tracking socket. bytes is what their keys
 // and metas add up to, the size of the channel's presence state.
@@ -83,7 +81,7 @@ type presenceDiff struct {
 
 // stateBytes bounds the frame of a channel's presence state, so a join is never charged less than it is sent.
 func stateBytes(channel string, present *channelPresence) int {
-	size := escapedByte*len(channel) + stateOverhead
+	size := len(quote(channel)) + stateOverhead
 	if present != nil {
 		size += present.bytes
 	}
@@ -214,6 +212,7 @@ func withRefs(fields map[string]json.RawMessage, ref string, earlier *tracked) j
 	return raw
 }
 
+// quote encodes a string as JSON does, inside a frame too.
 func quote(s string) json.RawMessage {
 	raw, _ := json.Marshal(s) // a string always encodes
 	return raw
