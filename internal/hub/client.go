@@ -185,7 +185,7 @@ func (a *App) Relay(c *Conn, channel, event string, payload json.RawMessage, now
 		Event: event, Payload: payload})
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if open && !a.channelRate(channel).AllowN(now, 1) {
+	if open && !a.channelRate(channel, now).AllowN(now, 1) {
 		return RefusedRate
 	}
 	return a.broadcast(c, channel, frame, open, now)

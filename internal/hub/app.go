@@ -60,9 +60,10 @@ type App struct {
 	byChannel map[string]set[*Conn]
 	people    map[string]*person
 	presence  Presence
-	// channelRates are the rates of open channels someone joined; delivery is the budget of what open channels
-	// deliver, nil when the app opens none.
+	// channelRates are the rates of open channels someone sent on, swept once they are empty and refilled, as last
+	// at ratesSwept; delivery is the budget of what open channels deliver, nil when the app opens none.
 	channelRates map[string]*rate.Limiter
+	ratesSwept   time.Time
 	delivery     *rate.Limiter
 	// owed is what open channels delivered regardless of the budget, which the next delivery pays.
 	owed int

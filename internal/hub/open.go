@@ -55,20 +55,35 @@ func (a *App) spendChannel(c *Conn, channel string, now time.Time) string {
 	if has(c.receiveOnly, channel) {
 		return RefusedReceiveOnly
 	}
-	if !a.channelRate(channel).AllowN(now, 1) {
+	if !a.channelRate(channel, now).AllowN(now, 1) {
 		return RefusedRate
 	}
 	return ""
 }
 
-// channelRate is an open channel's rate, kept while anyone is joined to it. Called under the mutex.
-func (a *App) channelRate(channel string) *rate.Limiter {
+// channelRate is an open channel's rate. Called under the mutex.
+func (a *App) channelRate(channel string, now time.Time) *rate.Limiter {
+	a.sweepRates(now)
 	limiter := a.channelRates[channel]
 	if limiter == nil {
 		limiter = rate.NewLimiter(channelPerSecond, channelBurst)
 		a.channelRates[channel] = limiter
 	}
 	return limiter
+}
+
+// sweepRates drops the rates of channels nobody is joined to once they refilled, at most once a second. A channel
+// keeps a spent rate while it is empty, so leaving and joining again never refills it early. Called under the mutex.
+func (a *App) sweepRates(now time.Time) {
+	if now.Before(a.ratesSwept.Add(time.Second)) {
+		return
+	}
+	a.ratesSwept = now
+	for channel, limiter := range a.channelRates {
+		if a.byChannel[channel] == nil && limiter.TokensAt(now) >= channelBurst {
+			delete(a.channelRates, channel)
+		}
+	}
 }
 
 // deliver takes bytes from the app's delivery budget, all or nothing, once it paid what is owed. Called under the

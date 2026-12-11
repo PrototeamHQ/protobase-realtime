@@ -160,13 +160,23 @@ func TestOneAppsBudgetLeavesAnotherAppsAlone(t *testing.T) {
 	}
 }
 
-func TestAChannelNobodyJoinedDropsItsRate(t *testing.T) {
+func TestAnEmptyChannelKeepsItsSpentRateUntilItRefilled(t *testing.T) {
 	a := openApp(t, 1<<20)
-	c, _ := connect(t, a, "u1", "s1", "sb:room")
+	c, _ := connect(t, a, "u1", "s1", "sb:room", "sb:hall")
 	join(t, a, c, "sb:room")
-	a.Relay(c, "sb:room", "tick", []byte(`{}`), at)
+	for range channelBurst {
+		a.Relay(c, "sb:room", "tick", []byte(`{}`), at)
+	}
 	a.Leave(c, "sb:room")
-	if len(a.channelRates) != 0 {
+	join(t, a, c, "sb:room")
+	if got := a.Relay(c, "sb:room", "tick", []byte(`{}`), at); got != RefusedRate {
+		t.Fatalf("joining again refilled the rate: %q", got)
+	}
+	a.Leave(c, "sb:room")
+	// Once refilled, the next send on any channel drops it.
+	join(t, a, c, "sb:hall")
+	a.Relay(c, "sb:hall", "tick", []byte(`{}`), at.Add(2*time.Second))
+	if _, kept := a.channelRates["sb:room"]; kept || len(a.channelRates) != 1 {
 		t.Fatalf("kept %v", a.channelRates)
 	}
 }

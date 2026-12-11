@@ -171,7 +171,7 @@ func (a *App) Track(c *Conn, channel string, meta json.RawMessage, now time.Time
 	if grown > a.budget() {
 		return RefusedPresenceFull
 	}
-	if !a.channelRate(channel).AllowN(now, 1) {
+	if !a.channelRate(channel, now).AllowN(now, 1) {
 		return RefusedRate
 	}
 	diff := presenceDiff{Joins: presenceList{}, Leaves: presenceList{}}

@@ -39,15 +39,11 @@ func (a *App) Leave(c *Conn, channel string) {
 	a.part(c, channel)
 }
 
-// part takes a socket off a channel it joined, and its presence there leaves. A channel nobody is joined to any
-// longer drops its rate. Called under the mutex.
+// part takes a socket off a channel it joined, and its presence there leaves. Called under the mutex.
 func (a *App) part(c *Conn, channel string) {
 	delete(c.joined, channel)
 	remove(a.byChannel, channel, c)
 	a.untrack(c, channel)
-	if a.byChannel[channel] == nil {
-		delete(a.channelRates, channel)
-	}
 }
 
 // IsJoined reports whether the socket has joined the channel.

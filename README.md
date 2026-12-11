@@ -430,7 +430,8 @@ a channel never loosens one, and is held to the limits below as well. Channels t
 Open channels are held to fixed limits, and the app to its own budget, so one busy room or app cannot starve the rest:
 
 - A payload is at most 256 KiB.
-- One channel takes 100 events a second, in bursts of 100, summed over all its senders.
+- One channel takes 100 events a second, in bursts of 100, summed over all its senders. Leaving and joining again
+  does not refill it.
 - Everything the app's open channels deliver comes from its `bytes_per_second`. An event that would take more than
   is left is refused with `rate_limited` and reaches nobody; one that costs more than `bytes_per_second` is always
   refused.
