@@ -17,12 +17,29 @@ const (
 	MaxPresenceKeyLen = 128
 	// MaxChannelPresences caps how many sockets are present on one channel at once.
 	MaxChannelPresences = 1000
-	// presenceOverhead is what one presence adds to a state beyond its key and meta: the framing JSON.
+	// escapedByte is the most one byte of a name takes once quoted in JSON, as in \u0026.
+	escapedByte = 6
+	// presenceOverhead is the most one presence adds to a state beyond its quoted key and its meta.
 	presenceOverhead = 16
+	// stateOverhead is the most a presence state's frame adds beyond its quoted channel and its presences.
+	stateOverhead = 34
 )
 
-// RefusedPresenceFull refuses a track on a channel where MaxChannelPresences sockets are present already.
+// RefusedPresenceFull refuses a track on a channel where MaxChannelPresences sockets are present already, or whose
+// presence state would grow past what the app's budget can deliver to one joining socket.
 const RefusedPresenceFull = "too_many_presences"
+
+// keyOfObjects lists the names every JavaScript object has: as a presence key, Phoenix clients would take one for a
+// presence already listed, and fail on it.
+var keyOfObjects = map[string]bool{"__proto__": true, "constructor": true, "toString": true, "toLocaleString": true,
+	"valueOf": true, "hasOwnProperty": true, "isPrototypeOf": true, "propertyIsEnumerable": true,
+	"__defineGetter__": true, "__defineSetter__": true, "__lookupGetter__": true, "__lookupSetter__": true}
+
+// ValidPresenceKey accepts a key a join may list its presence under: empty for the socket's connection id, or at
+// most MaxPresenceKeyLen bytes that are no name every JavaScript object has.
+func ValidPresenceKey(key string) bool {
+	return len(key) <= MaxPresenceKeyLen && !keyOfObjects[key]
+}
 
 var ErrRateLimited = errors.New("over the channel's or the app's limit")
 
@@ -34,7 +51,8 @@ type tracked struct {
 	meta json.RawMessage
 }
 
-func (t *tracked) bytes() int { return len(t.key) + len(t.meta) + presenceOverhead }
+// bytes bounds what the presence adds to its channel's state frame.
+func (t *tracked) bytes() int { return escapedByte*len(t.key) + len(t.meta) + presenceOverhead }
 
 // channelPresence is who is present on an open channel, one presence per tracking socket. bytes is what their keys
 // and metas add up to, the size of the channel's presence state.
@@ -63,6 +81,15 @@ type presenceDiff struct {
 	Leaves presenceList `json:"leaves"`
 }
 
+// stateBytes bounds the frame of a channel's presence state, so a join is never charged less than it is sent.
+func stateBytes(channel string, present *channelPresence) int {
+	size := escapedByte*len(channel) + stateOverhead
+	if present != nil {
+		size += present.bytes
+	}
+	return size
+}
+
 func encodePresence(channel, event string, body any) []byte {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -82,12 +109,7 @@ func (a *App) JoinOpen(c *Conn, channel string, ref *string, viewing []string, k
 	if _, member := c.allowed[channel]; !member {
 		return ErrNotMember
 	}
-	present := a.presences[channel]
-	size := len(channel) + presenceOverhead
-	if present != nil {
-		size += present.bytes
-	}
-	if !a.deliver(size, now) {
+	if !a.deliver(stateBytes(channel, a.presences[channel]), now) {
 		return ErrRateLimited
 	}
 	if key == "" {
@@ -123,8 +145,9 @@ func (a *App) Track(c *Conn, channel string, meta json.RawMessage, now time.Time
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A socket that joined before a reload opened the channel never got its state: it joins again first.
 	j, ok := c.joined[channel]
-	if !ok {
+	if !ok || !j.hears {
 		return RefusedNotJoined
 	}
 	if has(c.receiveOnly, channel) {
@@ -138,11 +161,19 @@ func (a *App) Track(c *Conn, channel string, meta json.RawMessage, now time.Time
 	if earlier == nil && present != nil && len(present.tracked) >= MaxChannelPresences {
 		return RefusedPresenceFull
 	}
+	next := &tracked{key: j.presenceKey, ref: newID()}
+	next.meta = withRefs(fields, next.ref, earlier)
+	// The state must stay small enough for the budget to deliver it to a joining socket.
+	grown := stateBytes(channel, present) + next.bytes()
+	if earlier != nil {
+		grown -= earlier.bytes()
+	}
+	if grown > a.budget() {
+		return RefusedPresenceFull
+	}
 	if !a.channelRate(channel).AllowN(now, 1) {
 		return RefusedRate
 	}
-	next := &tracked{key: j.presenceKey, ref: newID()}
-	next.meta = withRefs(fields, next.ref, earlier)
 	diff := presenceDiff{Joins: presenceList{}, Leaves: presenceList{}}
 	diff.Joins.add(next)
 	if earlier != nil {
@@ -196,7 +227,8 @@ func (a *App) Untrack(c *Conn, channel string) {
 }
 
 // untrack takes a socket's presence off a channel and sends the leave to every socket that hears the channel's
-// presence. A leave costs nothing from the app's budget: its track paid for it. Called under the mutex.
+// presence. A leave is always sent, so the cleanup never waits on the budget; its delivery is owed instead. Called
+// under the mutex.
 func (a *App) untrack(c *Conn, channel string) {
 	present := a.presences[channel]
 	if present == nil || present.tracked[c] == nil {
@@ -211,7 +243,9 @@ func (a *App) untrack(c *Conn, channel string) {
 	diff := presenceDiff{Joins: presenceList{}, Leaves: presenceList{}}
 	diff.Leaves.add(earlier)
 	frame := encodePresence(channel, names.PresenceDiff, diff)
-	for _, h := range a.hearers(channel) {
+	hearers := a.hearers(channel)
+	a.owe(len(frame) * len(hearers))
+	for _, h := range hearers {
 		h.sink.Send(frame)
 	}
 }

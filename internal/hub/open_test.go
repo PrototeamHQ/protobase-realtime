@@ -234,3 +234,29 @@ func TestAReceiveOnlyPersonSendsNoDeclaredEvent(t *testing.T) {
 		t.Fatalf("a removal kept the channel receive-only: %q", got)
 	}
 }
+
+func TestDeclaredEventsOnOpenChannelsAreHeldToTheChannelAndTheBudget(t *testing.T) {
+	a := openApp(t, 1<<20)
+	sender, _ := connect(t, a, "u1", "s1", "conversations/1")
+	other, _ := connect(t, a, "u2", "s2", "conversations/1")
+	join(t, a, sender, "conversations/1")
+	join(t, a, other, "conversations/1")
+	for range channelBurst {
+		a.Relay(other, "conversations/1", "offer", []byte(`{}`), at)
+	}
+	if got := a.Relay(sender, "conversations/1", "typing", []byte(`{"thread":"t"}`), at); got != RefusedRate {
+		t.Fatalf("over the channel's rate: %q", got)
+	}
+
+	small := openApp(t, 100)
+	sender, _ = connect(t, small, "u1", "s1", "conversations/1")
+	other, otherSink := connect(t, small, "u2", "s2", "conversations/1")
+	join(t, small, sender, "conversations/1")
+	join(t, small, other, "conversations/1")
+	if got := small.Relay(sender, "conversations/1", "typing", []byte(`{"thread":"t"}`), at); got != RefusedRate {
+		t.Fatalf("over the budget: %q", got)
+	}
+	if len(otherSink.frames) != 0 {
+		t.Fatalf("got %v", otherSink.frames)
+	}
+}

@@ -425,7 +425,7 @@ A channel whose name starts with one of the app's `open_channels` prefixes is op
 person's channel list, from the ticket or `channels/add`, which also takes anonymous sessions by `sessions`. On an open
 channel, every joined socket, an anonymous session's included, may send any event that is valid and not declared for
 the channel's resource, and it arrives as a channel event. An event the app declared keeps its declaration, so opening
-a channel never loosens one. Channels that are not open keep only their declared events.
+a channel never loosens one, and is held to the limits below as well. Channels that are not open keep only their declared events.
 
 Open channels are held to fixed limits, and the app to its own budget, so one busy room or app cannot starve the rest:
 
@@ -439,8 +439,9 @@ Open channels are held to fixed limits, and the app to its own budget, so one bu
 
 Each socket joined to an open channel may list its presence there with a payload of its own, in the shape Phoenix
 Presence sends, which Phoenix's and compatible clients decode. A join may name the key the socket's presence is
-listed under, at most 128 bytes; without one, it is the socket's `from.connection` id. Like a payload, the key is what
-the client says, never checked:
+listed under, at most 128 bytes and none of the names every JavaScript object has, such as `constructor` or
+`__proto__`, on which Phoenix clients fail; without one, it is the socket's `from.connection` id. Otherwise, like a
+payload, the key is what the client says, never checked:
 
 ```json
 ["1", "1", "sb:room", "phx_join", { "presence": { "key": "ann" } }]
@@ -460,18 +461,20 @@ one under `leaves`. `phx_ref` is set by the relay, and a client's own `phx_ref` 
 A presence leaves on `presence_untrack`, when the socket leaves or joins the channel again, when the app removes it
 from the channel, and when the socket closes for any reason. A track takes one event from the channel's rate, and its
 change's delivery comes from the app's budget, as an event's does; a join's state comes from the budget too, and a
-join the budget cannot cover gets `error` `rate_limited`. Leaves cost nothing, since their track paid. A track is
-refused with:
+join the budget cannot cover gets `error` `rate_limited`. A leave is always sent, and the next delivery the budget
+pays for pays for it too. A socket that joined a channel before a reload opened it tracks only once it joined again. A
+track is refused with:
 
 | Reason               | When                                                               |
 | -------------------- | ------------------------------------------------------------------ |
 | `event_not_allowed`  | The channel is not open.                                           |
 | `receive_only`       | The app added the socket to the channel with `"send": false`.      |
 | `too_large`          | The payload is over 10 KiB.                                        |
-| `too_many_presences` | 1000 sockets are present on the channel already.                   |
+| `too_many_presences` | 1000 sockets are present on the channel already, or the channel's state would grow past what `bytes_per_second` delivers to one joining socket. |
+| `not_joined`         | The socket joined the channel before it was open.                  |
 | `rate_limited`       | The channel's rate or the app's budget is spent.                   |
 
-A join refuses a key over 128 bytes with `invalid_presence_key`. This presence is the channel's own: it is never
+A join refuses a key it does not take with `invalid_presence_key`. This presence is the channel's own: it is never
 reported to the app, and the app's [presence reports](#presence-reports) are unchanged.
 
 ### Live queries

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // frame is a decoded frame the relay sent.
@@ -235,5 +236,70 @@ func TestJoinOpenNeedsTheChannelInTheList(t *testing.T) {
 	c, _ := connect(t, a, "u1", "s1")
 	if err := a.JoinOpen(c, "sb:room", nil, nil, "", []byte("ok"), now); err != ErrNotMember {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAPresenceStateNeverOutgrowsTheBudget(t *testing.T) {
+	a := openApp(t, 3000)
+	first, _ := connect(t, a, "u1", "s1", "sb:room")
+	second, _ := connect(t, a, "u2", "s2", "sb:room")
+	bio := []byte(`{"bio":"` + strings.Repeat("x", 1500) + `"}`)
+	// Each step waits a second, so the budget is full again.
+	joinOpen(t, a, first, "sb:room", "")
+	if got := a.Track(first, "sb:room", bio, now.Add(time.Second)); got != "" {
+		t.Fatalf("refused: %s", got)
+	}
+	if err := a.JoinOpen(second, "sb:room", nil, nil, "", []byte("ok"), now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Track(second, "sb:room", bio, now.Add(3*time.Second)); got != RefusedPresenceFull {
+		t.Fatalf("a state past the budget: %q", got)
+	}
+	if got := a.Track(second, "sb:room", []byte(`{}`), now.Add(4*time.Second)); got != "" {
+		t.Fatalf("a small presence: %q", got)
+	}
+}
+
+func TestATrackNeedsAJoinThatGotTheState(t *testing.T) {
+	a := openApp(t, 1<<20)
+	c, _ := connect(t, a, "u1", "s1", "sb:room")
+	// As a socket joined before a reload opened the channel.
+	join(t, a, c, "sb:room")
+	if got := a.Track(c, "sb:room", []byte(`{}`), now); got != RefusedNotJoined {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestALeavesDeliveryIsPaidByTheNextDelivery(t *testing.T) {
+	a := openApp(t, 1<<20)
+	tracker, _ := connect(t, a, "u1", "s1", "sb:room")
+	listener, listenerSink := connect(t, a, "u2", "s2", "sb:room")
+	joinOpen(t, a, tracker, "sb:room", "")
+	a.Track(tracker, "sb:room", []byte(`{}`), now)
+	// The listener joins after the track, so the track paid nothing for its leave.
+	joinOpen(t, a, listener, "sb:room", "")
+	a.Untrack(tracker, "sb:room")
+	leave := len(listenerSink.frames[len(listenerSink.frames)-1])
+	if a.owed != 2*leave {
+		t.Fatalf("owed %d, want %d", a.owed, 2*leave)
+	}
+	before := a.delivery.TokensAt(now)
+	a.Relay(tracker, "sb:room", "wave", []byte(`{}`), now)
+	wave := len(listenerSink.frames[len(listenerSink.frames)-1])
+	if spent := before - a.delivery.TokensAt(now); int(spent) != 2*leave+wave || a.owed != 0 {
+		t.Fatalf("spent %v, want %d; owed %d", spent, 2*leave+wave, a.owed)
+	}
+}
+
+func TestPresenceKeysThatEveryObjectHasAreRefused(t *testing.T) {
+	for _, key := range []string{"__proto__", "constructor", "toString", "hasOwnProperty", strings.Repeat("k", 129)} {
+		if ValidPresenceKey(key) {
+			t.Errorf("%.20s accepted", key)
+		}
+	}
+	for _, key := range []string{"", "ann", "Constructor", strings.Repeat("k", 128)} {
+		if !ValidPresenceKey(key) {
+			t.Errorf("%.20s refused", key)
+		}
 	}
 }

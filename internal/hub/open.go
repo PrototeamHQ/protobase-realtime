@@ -42,19 +42,7 @@ func (a *App) relayOpen(c *Conn, channel, event string, payload json.RawMessage,
 		Event: event, Payload: payload})
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var to []*Conn
-	for other := range a.byChannel[channel] {
-		if other != c && a.accepts(other, c.User, false) {
-			to = append(to, other)
-		}
-	}
-	if !a.deliver(len(frame)*len(to), now) {
-		return RefusedRate
-	}
-	for _, other := range to {
-		other.sink.Send(frame)
-	}
-	return ""
+	return a.broadcast(c, channel, frame, true, now)
 }
 
 // spendChannel checks that the socket joined the channel and takes one send from the channel's rate.
@@ -83,9 +71,32 @@ func (a *App) channelRate(channel string) *rate.Limiter {
 	return limiter
 }
 
-// deliver takes bytes from the app's delivery budget, all or nothing. Called under the mutex.
+// deliver takes bytes from the app's delivery budget, all or nothing, once it paid what is owed. Called under the
+// mutex.
 func (a *App) deliver(bytes int, now time.Time) bool {
-	return a.delivery != nil && a.delivery.AllowN(now, bytes)
+	if a.delivery == nil {
+		return false
+	}
+	if a.owed > 0 {
+		// Paying may take the budget below nothing: later deliveries then wait until it refilled.
+		a.delivery.ReserveN(now, min(a.owed, a.delivery.Burst()))
+		a.owed = 0
+	}
+	return a.delivery.AllowN(now, bytes)
+}
+
+// owe records bytes delivered regardless of the budget, such as a presence's leave, for the next delivery to pay. At
+// most a second's worth is owed. Called under the mutex.
+func (a *App) owe(bytes int) {
+	a.owed = min(a.owed+bytes, a.budget())
+}
+
+// budget is the most the app's open channels may deliver at once, 0 when it opens none. Called under the mutex.
+func (a *App) budget() int {
+	if a.delivery == nil {
+		return 0
+	}
+	return a.delivery.Burst()
 }
 
 // setDelivery sizes the app's delivery budget to its open channels: a second's worth, refilled as it is spent. An

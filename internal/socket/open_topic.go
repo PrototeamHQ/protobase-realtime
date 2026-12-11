@@ -27,7 +27,7 @@ func (s *session) joinOpen(f phoenix.Frame) {
 	if in.Presence != nil {
 		key = in.Presence.Key
 	}
-	if len(key) > hub.MaxPresenceKeyLen {
+	if !hub.ValidPresenceKey(key) {
 		s.out.Send(phoenix.Refuse(f, "invalid_presence_key"))
 		return
 	}

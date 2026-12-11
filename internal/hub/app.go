@@ -64,6 +64,8 @@ type App struct {
 	// deliver, nil when the app opens none.
 	channelRates map[string]*rate.Limiter
 	delivery     *rate.Limiter
+	// owed is what open channels delivered regardless of the budget, which the next delivery pays.
+	owed int
 	// presences are who is present on each open channel where someone is.
 	presences map[string]*channelPresence
 	// closed remembers sessions the app closed for a ticket's lifetime, so a ticket issued before the close
