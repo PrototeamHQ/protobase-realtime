@@ -92,18 +92,20 @@ func (a *App) deliver(bytes int, now time.Time) bool {
 	if a.delivery == nil {
 		return false
 	}
-	if a.owed > 0 {
-		// Paying may take the budget below nothing: later deliveries then wait until it refilled.
-		a.delivery.ReserveN(now, min(a.owed, a.delivery.Burst()))
-		a.owed = 0
+	// Paying may take the budget below nothing: later deliveries then wait until it refilled. A reservation holds at
+	// most the burst, so a larger debt is paid a burst at a time.
+	for a.owed > 0 {
+		paid := min(a.owed, a.delivery.Burst())
+		a.delivery.ReserveN(now, paid)
+		a.owed -= paid
 	}
 	return a.delivery.AllowN(now, bytes)
 }
 
-// owe records bytes delivered regardless of the budget, such as a presence's leave, for the next delivery to pay. At
-// most a second's worth is owed. Called under the mutex.
+// owe records bytes delivered regardless of the budget, such as a presence's leave, for the next delivery to pay.
+// Called under the mutex.
 func (a *App) owe(bytes int) {
-	a.owed = min(a.owed+bytes, a.budget())
+	a.owed += bytes
 }
 
 // budget is the most the app's open channels may deliver at once, 0 when it opens none. Called under the mutex.
@@ -119,6 +121,7 @@ func (a *App) budget() int {
 func (a *App) setDelivery(open *config.OpenChannels) {
 	if open == nil {
 		a.delivery = nil
+		a.owed = 0
 		return
 	}
 	if a.delivery != nil && a.delivery.Burst() == open.BytesPerSecond {

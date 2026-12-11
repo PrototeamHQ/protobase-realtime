@@ -334,3 +334,32 @@ func TestALongKeyCountsAsEncoded(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestALeavePastTheBudgetIsPaidInFull(t *testing.T) {
+	a := openApp(t, 1000)
+	tracker, _ := connect(t, a, "u1", "s1", "sb:room")
+	joinOpen(t, a, tracker, "sb:room", "")
+	a.Track(tracker, "sb:room", []byte(`{"bio":"`+strings.Repeat("x", 200)+`"}`), now)
+	// Listeners join over time, so the track paid for none of them.
+	var listenerSink *fakeSink
+	for i := range 9 {
+		var listener *Conn
+		listener, listenerSink = connect(t, a, "u2", "s2", "sb:room")
+		joined := now.Add(time.Duration(i+1) * time.Second)
+		if err := a.JoinOpen(listener, "sb:room", nil, nil, "", []byte("ok"), joined); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := now.Add(10 * time.Second)
+	a.Untrack(tracker, "sb:room")
+	owed := 10 * len(listenerSink.frames[len(listenerSink.frames)-1])
+	if a.owed != owed || owed <= 1000 {
+		t.Fatalf("owed %d, want %d past the budget", a.owed, owed)
+	}
+	if got := a.Relay(tracker, "sb:room", "wave", []byte(`{}`), later); got != RefusedRate {
+		t.Fatalf("a delivery while in debt: %q", got)
+	}
+	if left := a.delivery.TokensAt(later); int(left) != 1000-owed || a.owed != 0 {
+		t.Fatalf("left %v, want %d; owed %d", left, 1000-owed, a.owed)
+	}
+}
