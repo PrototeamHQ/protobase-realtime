@@ -21,12 +21,13 @@ const (
 	Refused = "refused"
 )
 
-// Start is what a registration asks for: the live token's subs and fields, as the token holds them, the session
-// that revokes it or that it is a visitor's, and where it starts: the read's snapshot, or a cursor to resume after.
-// Exactly one of Snapshot and Cursor is set.
+// Start is what a registration asks for: the live token's subs, fields and access, as the token holds them, the
+// session that revokes it or that it is a visitor's, and where it starts: the read's snapshot, or a cursor to resume
+// after. Exactly one of Snapshot and Cursor is set.
 type Start struct {
 	Subs      json.RawMessage
 	Fields    json.RawMessage
+	Access    string
 	Session   string
 	Anonymous bool
 	Snapshot  json.RawMessage
@@ -44,6 +45,7 @@ type register struct {
 	Fields    json.RawMessage `json:"fields,omitempty"`
 	Snapshot  json.RawMessage `json:"snapshot,omitempty"`
 	Cursor    string          `json:"cursor,omitempty"`
+	Access    string          `json:"access,omitempty"`
 }
 
 type unregister struct {
@@ -54,7 +56,8 @@ type unregister struct {
 
 func registerMessage(app, id string, s Start) []byte {
 	return marshal(register{Type: registerType, App: app, ID: id, Sid: s.Session, Anonymous: s.Anonymous,
-		Subs: s.Subs, Fields: s.Fields, Snapshot: s.Snapshot, Cursor: s.Cursor})
+		Subs: s.Subs, Fields: s.Fields, Snapshot: s.Snapshot, Cursor: s.Cursor,
+		Access: s.Access})
 }
 
 func unregisterMessage(app, id string) []byte {
