@@ -11,6 +11,8 @@ on:
   # An approval, or a dismissed change request.
   pull_request_review:
     types: [submitted, dismissed]
+  issue_comment:
+    types: [created]
   # The repository's CI workflows, by name: each run that finishes tries again. Never list auto-merge-approvals itself.
   workflow_run:
     workflows: [ci, pr-title]
