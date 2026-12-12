@@ -524,7 +524,7 @@ shaped it. Its `cursor` is where the query resumes after it:
 | The service no longer holds every change since the start | `phx_close` `{"reason": "gap"}`   | Read again, and join with the new token.     |
 | The app revoked the token's session    | `phx_close` `{"reason": "revoked"}`                 | The query is over.                           |
 | The service refused the registration   | `phx_close` `{"reason": "refused"}`                 | Read again; a fresh token may be accepted.   |
-| A reload changed or removed the app's changes service | `phx_close` `{"reason": "changes_unavailable"}` | Read again, and join with the new token. |
+| A reload disconnected the changes service, as its `url` or key changed or no app names it any longer | `phx_close` `{"reason": "changes_unavailable"}` | Read again, and join with the new token. |
 | The connection to the service dropped  | nothing                                             | The relay registers the query again after its last cursor once the service is back, and its changes go on. |
 
 A join on a topic already joined replaces its query, from the join's own token and cursor.
