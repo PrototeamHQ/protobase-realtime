@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/PrototeamHQ/protobase-realtime/internal/changes/changestest"
 )
@@ -79,9 +80,13 @@ func TestAServiceThatStopsReadingStillDropsTheConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := mine.next(); got != "lost" {
-		t.Fatalf("got %s", got)
+	// The relay drops the connection and connects again; its registrations wait for the new one, untold.
+	for deadline := time.Now().Add(5 * time.Second); svc.Connections() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the relay did not connect again")
+		}
 	}
+	mine.quiet()
 }
 
 func TestAnAppAtItsBoundStillUnregisters(t *testing.T) {

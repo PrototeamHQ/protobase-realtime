@@ -141,7 +141,9 @@ func (t *liveTopic) Change(entry json.RawMessage) {
 		Payload: entry}))
 }
 
-// End closes the topic the service ended, with its reason; its registration ended with it.
+// End closes the topic whose registration ended, with its reason. A dropped connection to the service tells the topic
+// nothing: the relay registers it again from its last cursor, so the client keeps its join, whose token may have
+// expired since.
 func (t *liveTopic) End(reason string) {
 	t.topics.mu.Lock()
 	defer t.topics.mu.Unlock()
@@ -151,16 +153,4 @@ func (t *liveTopic) End(reason string) {
 	}
 	delete(l.byTopic, t.topic)
 	l.out.Send(t.closeFrame(reason))
-}
-
-// Lost tells the client the topic errored, so a Phoenix client joins it again. The registration stays, and is
-// registered again from its last cursor once the service is back.
-func (t *liveTopic) Lost() {
-	t.topics.mu.Lock()
-	defer t.topics.mu.Unlock()
-	if t.topics.byTopic[t.topic] != t {
-		return
-	}
-	t.topics.out.Send(phoenix.Encode(phoenix.Frame{JoinRef: t.joinRef, Ref: t.joinRef, Topic: t.topic,
-		Event: phoenix.Error}))
 }

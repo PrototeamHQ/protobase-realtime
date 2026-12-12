@@ -199,7 +199,7 @@ func TestAGapClosesItsTopic(t *testing.T) {
 	svc.Quiet()
 }
 
-func TestALostServiceErrorsTheTopicAndRegistersItAgain(t *testing.T) {
+func TestALostServiceRegistersTheTopicAgainWithoutTellingTheClient(t *testing.T) {
 	svc := changestest.Start(t, "register-cursor")
 	rec := svc.Session()
 	s := routedSession(t, runClient(t, svc), "u1", "s-r1", beforeExpiry)
@@ -207,9 +207,19 @@ func TestALostServiceErrorsTheTopicAndRegistersItAgain(t *testing.T) {
 	svc.Play(0, 2)
 	expectChange(t, s, "live:q1", rec, 1, "r1")
 	svc.Drop()
-	expectFrame(t, s, `["1","1","live:q1","phx_error",{}]`)
+	// The next frame the client gets is the change after its last one, on the join it holds.
 	svc.Play(4, 6)
 	expectChange(t, s, "live:q1", rec, 5, "r2")
+}
+
+func TestAStoppedClientClosesItsTopics(t *testing.T) {
+	// A client that never connects queues its registrations.
+	client := changes.New("main", "ws://127.0.0.1:1/relay", changestest.Key, func(error) {})
+	rec := changestest.Load(t, "gap")
+	s := routedSession(t, client, "u1", "s-r1", beforeExpiry)
+	exchange(t, s, joinFrame("live:q1", tokenOf(t, rec.Register(t, 0), "u1"), ""))
+	client.Close()
+	expectFrame(t, s, closed("live:q1", "changes_unavailable"))
 }
 
 func TestASocketThatEndsUnregistersItsLiveQueries(t *testing.T) {

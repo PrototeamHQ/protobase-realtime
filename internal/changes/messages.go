@@ -19,6 +19,9 @@ const (
 	Gap     = "gap"
 	Revoked = "revoked"
 	Refused = "refused"
+	// Stopped ends every registration of a client that stopped for good, as a reload changed or removed its service.
+	// It is the relay's own reason, never the service's.
+	Stopped = "changes_unavailable"
 )
 
 // Start is what a registration asks for: the live token's subs and fields, as the token holds them, the session
