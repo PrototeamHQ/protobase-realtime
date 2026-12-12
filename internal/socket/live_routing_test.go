@@ -164,18 +164,25 @@ func TestAJoinWithACursorResumesAfterIt(t *testing.T) {
 	expectChange(t, s, "live:q1", rec, 5, "r2")
 }
 
-func TestATokensExpiryClosesItsTopic(t *testing.T) {
+func TestAJoinedTopicOutlivesItsTokensExpiry(t *testing.T) {
 	svc := changestest.Start(t, "register-cursor")
 	rec := svc.Session()
 	s := routedSession(t, runClient(t, svc), "u1", "s-r1", beforeExpiry)
-	exchange(t, s, joinFrame("live:q1", tokenOf(t, rec.Register(t, 0), "u1"), ""))
+	token := tokenOf(t, rec.Register(t, 0), "u1")
+	exchange(t, s, joinFrame("live:q1", token, ""))
 	svc.Play(0, 2)
 	expectChange(t, s, "live:q1", rec, 1, "r1")
-	// The test moves the expiry forward instead of waiting on the clock, so it fires only after the change.
-	s.live.mu.Lock()
-	s.live.byTopic["live:q1"].expiry.Reset(0)
-	s.live.mu.Unlock()
-	expectFrame(t, s, closed("live:q1", "expired"))
+	// The clock passes the token's exp: the joined topic keeps its changes, but the token joins nothing more.
+	s.now = func() time.Time { return liveExpiry }
+	want := `["1","1","live:q2","phx_reply",{"response":{"reason":"invalid_live_token"},"status":"error"}]`
+	if got := exchange(t, s, joinFrame("live:q2", token, "")); got != want {
+		t.Fatalf("got %s", got)
+	}
+	svc.Play(2, 3)
+	expectChange(t, s, "live:q1", rec, 2, "r1")
+	if got := exchange(t, s, `["1","2","live:q1","phx_leave",{}]`); got != `["1","2","live:q1","phx_reply",{"response":{},"status":"ok"}]` {
+		t.Fatalf("got %s", got)
+	}
 	svc.Play(3, 4)
 }
 

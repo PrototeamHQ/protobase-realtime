@@ -149,7 +149,7 @@ func TestOpenReturnsTheReadUnread(t *testing.T) {
 		string(read.Fields) != `["body"]` || string(read.Snapshot) != `"894:896:894"` {
 		t.Fatalf("got %s %s %s", read.Subs, read.Fields, read.Snapshot)
 	}
-	if read.Session != "s1" || read.Anonymous || !read.Expiry.Equal(expiresAt) {
+	if read.Session != "s1" || read.Anonymous {
 		t.Fatalf("got %+v", read)
 	}
 }
@@ -160,7 +160,7 @@ func TestOpenTellsAVisitorsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !read.Anonymous || read.Session != "" || !read.Expiry.Equal(expiresAt) {
+	if !read.Anonymous || read.Session != "" {
 		t.Fatalf("got %+v", read)
 	}
 }
