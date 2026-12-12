@@ -6,11 +6,11 @@ import (
 	"github.com/PrototeamHQ/protobase-realtime/internal/names"
 )
 
-var ErrReceiveOnly = errors.New("an anonymous session has no relay topic")
+var ErrReceiveOnly = errors.New("an anonymous or live-only session has no relay topic")
 
 // JoinRelay joins a signed-in person's socket to the relay topic, where direct events arrive and presence is said.
 func (a *App) JoinRelay(c *Conn, ref *string) error {
-	if c.Anonymous {
+	if !c.person() {
 		return ErrReceiveOnly
 	}
 	a.mu.Lock()
@@ -23,8 +23,12 @@ func (a *App) JoinRelay(c *Conn, ref *string) error {
 	return nil
 }
 
-// SetAway marks a socket away, as a client says before it is suspended, or back online.
+// SetAway marks a socket away, as a client says before it is suspended, or back online. Only a person's device has
+// presence.
 func (a *App) SetAway(c *Conn, away bool) {
+	if !c.person() {
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if _, ok := a.conns[c]; !ok {

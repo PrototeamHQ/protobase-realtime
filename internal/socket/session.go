@@ -26,6 +26,10 @@ type interest struct {
 }
 
 func (s *session) handle(f phoenix.Frame) {
+	if s.conn.LiveOnly && !liveOnlyAllows(f) {
+		s.out.Send(phoenix.Refuse(f, refusedLiveOnly))
+		return
+	}
 	switch {
 	case f.Topic == phoenix.SystemTopic && f.Event == phoenix.Heartbeat:
 		s.out.Send(phoenix.Ok(f))

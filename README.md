@@ -277,6 +277,7 @@ A ticket is a JWT signed with HS256 by one of the app's ticket keys; any stock J
 | `blocked`   | Optional: people whose events never reach this person, at most 1000.          |
 | `friends_only` | Optional: `true` when this person takes direct events from `friends` only. |
 | `friends`   | Optional: the people whose direct events reach a `friends_only` person, at most 1000. |
+| `live_only` | Optional: `true` for a person's socket that only follows [live queries](#live-only-sockets); it lists no `channels` and no rules. |
 
 The ticket travels in the socket URL, which proxies cap in length: for long `blocked` or `friends` lists, send them
 with `people/rules` once the person is connected.
@@ -359,7 +360,7 @@ With `presence` set, the relay posts to its `url`, with `Authorization: Bearer <
   up to a minute, before it tries again. Each change carries its own `at`, so a repeat is harmless.
 - `started` is when the relay started. When it changes, the relay restarted and lost what it knew: people it has not
   reported since are offline.
-- Anonymous sessions have no presence.
+- Anonymous sessions and [live-only sockets](#live-only-sockets) have no presence.
 
 ## Client protocol
 
@@ -535,6 +536,21 @@ A join is refused with one of these reasons:
 | `changes_unavailable`   | The token is valid, but the app names no changes service.                      |
 | `too_many_live_queries` | The socket holds 100 live topics already.                                       |
 | `rate_limited`          | The socket joined live topics more often than 10 a second, in bursts of 100, or 1024 of the app's live queries still wait to reach its changes service. A topic already joined keeps its query. |
+
+### Live-only sockets
+
+A ticket with `live_only: true` opens a socket that only follows live queries, such as a backend script that follows an
+app's changes with a person's key. It names the person in `sub` and the session in `sid` as any ticket does, and its
+live tokens must name the same, but it is not that person's device: it is never reported to the app's presence, the
+app's commands never reach it by person or add it to a channel, and `sessions/close` still closes it. A ticket that is
+also `anonymous` or lists `channels`, `blocked`, `friends_only` or `friends` is invalid.
+
+The socket may send only `heartbeat` on `phoenix`, and `phx_join` and `phx_leave` on `live:` topics, answered as on any
+socket. Everything else, a join of a channel or of `relay` included, is refused with `error` `live_only`:
+
+```json
+["1", "1", "relay", "phx_reply", { "response": { "reason": "live_only" }, "status": "error" }]
+```
 
 ### Server-sent events
 

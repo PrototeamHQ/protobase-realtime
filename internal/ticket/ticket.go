@@ -4,7 +4,8 @@
 // absent for an anonymous session), anonymous (true for an anonymous session), sid (the sign-in session), jti (a
 // random id, used once), exp (at most MaxLifetime ahead), channels (the channels the person belongs to), and the
 // person's delivery rules: blocked (people whose events never reach them), friends_only and friends (when
-// friends_only is set, only friends' direct events reach them).
+// friends_only is set, only friends' direct events reach them). live_only marks a person's socket that only follows
+// live queries, such as a backend's: it lists no channels and no rules.
 package ticket
 
 import (
@@ -29,6 +30,7 @@ type claims struct {
 	Blocked     []string `json:"blocked"`
 	FriendsOnly bool     `json:"friends_only"`
 	Friends     []string `json:"friends"`
+	LiveOnly    bool     `json:"live_only"`
 }
 
 // Ticket is what a verified ticket grants. User is empty for an anonymous session.
@@ -39,6 +41,8 @@ type Ticket struct {
 	Session   string
 	Channels  []string
 	Rules     Rules
+	// LiveOnly is set for a socket that only follows live queries: it is never present and joins no channel.
+	LiveOnly bool
 }
 
 // Rules filter which client events reach a person.
@@ -86,7 +90,7 @@ func (v *Verifier) Verify(raw string) (Ticket, error) {
 		return Ticket{}, ErrInvalid
 	}
 	return Ticket{App: c.Issuer, User: c.Subject, Anonymous: c.Anonymous, Session: c.Session, Channels: c.Channels,
-		Rules: Rules{Blocked: c.Blocked, FriendsOnly: c.FriendsOnly, Friends: c.Friends}}, nil
+		Rules: Rules{Blocked: c.Blocked, FriendsOnly: c.FriendsOnly, Friends: c.Friends}, LiveOnly: c.LiveOnly}, nil
 }
 
 func (v *Verifier) keyFor(token *jwt.Token) (any, error) {
@@ -106,7 +110,7 @@ func (v *Verifier) keyFor(token *jwt.Token) (any, error) {
 }
 
 // wellFormed requires exactly one of a person or the anonymous flag, a session, a ticket id, rules only for a person
-// and within bounds, and a short lifetime.
+// and within bounds, live_only only for a person without channels or rules, and a short lifetime.
 func (v *Verifier) wellFormed(c claims) bool {
 	if c.Anonymous == (c.Subject != "") {
 		return false
@@ -115,6 +119,9 @@ func (v *Verifier) wellFormed(c claims) bool {
 		return false
 	}
 	if c.Anonymous && (len(c.Blocked) > 0 || c.FriendsOnly || len(c.Friends) > 0) {
+		return false
+	}
+	if c.LiveOnly && (c.Anonymous || len(c.Channels) > 0 || len(c.Blocked) > 0 || c.FriendsOnly || len(c.Friends) > 0) {
 		return false
 	}
 	if !(Rules{Blocked: c.Blocked, Friends: c.Friends}).Valid() {

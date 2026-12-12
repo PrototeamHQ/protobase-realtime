@@ -119,14 +119,14 @@ func (a *App) Register(t ticket.Ticket, sink Sink, now time.Time) (*Conn, error)
 	if len(a.conns) >= limits.Connections {
 		return nil, ErrFull
 	}
-	c := &Conn{ID: newID(), User: t.User, Anonymous: t.Anonymous, Session: t.Session, sink: sink,
-		allowed: set[string]{}, receiveOnly: set[string]{}, joined: map[string]*joined{}}
+	c := &Conn{ID: newID(), User: t.User, Anonymous: t.Anonymous, LiveOnly: t.LiveOnly, Session: t.Session,
+		sink: sink, allowed: set[string]{}, receiveOnly: set[string]{}, joined: map[string]*joined{}}
 	for _, channel := range t.Channels {
 		c.allowed[channel] = struct{}{}
 	}
 	a.conns[c] = struct{}{}
 	add(a.bySession, c.Session, c)
-	if c.Anonymous {
+	if !c.person() {
 		return c, nil
 	}
 	add(a.byUser, c.User, c)
@@ -155,7 +155,7 @@ func (a *App) Unregister(c *Conn) {
 	c.joined = map[string]*joined{}
 	c.allowed = set[string]{}
 	c.receiveOnly = set[string]{}
-	if c.Anonymous {
+	if !c.person() {
 		return
 	}
 	remove(a.byUser, c.User, c)

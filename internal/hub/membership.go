@@ -90,7 +90,8 @@ func ValidInterest(viewing []string) bool {
 	return true
 }
 
-// Target picks people's sockets for a membership change: by person, or by session for anonymous sessions too.
+// Target picks people's sockets for a membership change: by person, or by session for anonymous sessions too. Live-only
+// sockets are never picked, so they never get a channel.
 type Target struct {
 	Users    []string
 	Sessions []string
@@ -105,6 +106,9 @@ func (a *App) targets(t Target) set[*Conn] {
 	}
 	for _, session := range t.Sessions {
 		for c := range a.bySession[session] {
+			if c.LiveOnly {
+				continue
+			}
 			out[c] = struct{}{}
 		}
 	}
