@@ -74,6 +74,16 @@ func TestVerifyAcceptsAnAnonymousTicket(t *testing.T) {
 	}
 }
 
+func TestVerifyReadsLiveOnly(t *testing.T) {
+	c := base("t1")
+	delete(c, "channels")
+	c["live_only"] = true
+	got, err := verifier().Verify(sign(t, keyA, c))
+	if err != nil || !got.LiveOnly || got.User != "u1" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestVerifyRefusesASecondUse(t *testing.T) {
 	v := verifier()
 	raw := sign(t, keyA, base("t1"))
@@ -118,6 +128,20 @@ func TestVerifyRefuses(t *testing.T) {
 			delete(c, "sub")
 			c["anonymous"] = true
 			c["blocked"] = []string{"u2"}
+			return keyA, c
+		},
+		"live_only and anonymous": func(c jwt.MapClaims) (string, jwt.MapClaims) {
+			delete(c, "sub")
+			delete(c, "channels")
+			c["anonymous"] = true
+			c["live_only"] = true
+			return keyA, c
+		},
+		"live_only with channels": func(c jwt.MapClaims) (string, jwt.MapClaims) { c["live_only"] = true; return keyA, c },
+		"live_only with rules": func(c jwt.MapClaims) (string, jwt.MapClaims) {
+			delete(c, "channels")
+			c["live_only"] = true
+			c["friends_only"] = true
 			return keyA, c
 		},
 		"too many blocked": func(c jwt.MapClaims) (string, jwt.MapClaims) {
