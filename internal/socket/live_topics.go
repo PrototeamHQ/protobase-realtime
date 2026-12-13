@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
-	"time"
 
 	"golang.org/x/time/rate"
 
@@ -26,10 +25,6 @@ const (
 // Change is the event a live query's matched change arrives under.
 const Change = "change"
 
-// closedExpired is why a live topic closes when its token expires; the client joins again with a fresh token and
-// its last cursor.
-const closedExpired = "expired"
-
 // liveTopics are a socket's live queries, each registered with the app's changes service until the topic leaves,
 // closes or the socket ends.
 type liveTopics struct {
@@ -47,19 +42,18 @@ func newLiveTopics(out *sink) *liveTopics {
 		byTopic: map[string]*liveTopic{}}
 }
 
-// liveTopic is one joined live query: the target of its registration. Its registration and timer are guarded by the
-// topics' mutex, under which it also sends its frames, so a topic that left or was replaced gets none after.
+// liveTopic is one joined live query: the target of its registration. Its registration is guarded by the topics'
+// mutex, under which it also sends its frames, so a topic that left or was replaced gets none after. Its token's
+// expiry bounds only the join: a joined topic lasts until it leaves, its socket closes or the service ends it.
 type liveTopic struct {
 	topics  *liveTopics
 	topic   string
 	joinRef *string
 	reg     *changes.Registration
-	expiry  *time.Timer
 }
 
 // join answers a valid join and registers it. A join on a topic already joined replaces its registration.
-func (l *liveTopics) join(f phoenix.Frame, app string, client *changes.Client, start changes.Start,
-	expiresIn time.Duration) {
+func (l *liveTopics) join(f phoenix.Frame, app string, client *changes.Client, start changes.Start) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ended {
@@ -98,7 +92,6 @@ func (l *liveTopics) join(f phoenix.Frame, app string, client *changes.Client, s
 	}
 	l.out.Send(phoenix.Ok(f))
 	t.reg = reg
-	t.expiry = time.AfterFunc(expiresIn, t.expire)
 	l.byTopic[f.Topic] = t
 }
 
@@ -126,32 +119,9 @@ func (l *liveTopics) end() {
 	clear(l.byTopic)
 }
 
-// stop, under the topics' mutex, unregisters the topic and stops its expiry.
+// stop, under the topics' mutex, unregisters the topic.
 func (t *liveTopic) stop() {
 	t.reg.Unregister()
-	t.expiry.Stop()
-}
-
-// close, under the topics' mutex, drops a topic that is still the joined one and tells the client why it closed.
-// stop says whether the registration is still to end.
-func (t *liveTopic) close(reason string, stop bool) {
-	l := t.topics
-	if l.byTopic[t.topic] != t {
-		return
-	}
-	delete(l.byTopic, t.topic)
-	if stop {
-		t.stop()
-	} else {
-		t.expiry.Stop()
-	}
-	l.out.Send(t.closeFrame(reason))
-}
-
-func (t *liveTopic) expire() {
-	t.topics.mu.Lock()
-	defer t.topics.mu.Unlock()
-	t.close(closedExpired, true)
 }
 
 func (t *liveTopic) closeFrame(reason string) []byte {
@@ -171,21 +141,16 @@ func (t *liveTopic) Change(entry json.RawMessage) {
 		Payload: entry}))
 }
 
-// End closes the topic the service ended, with its reason.
+// End closes the topic whose registration ended, with its reason. A dropped connection to the service tells the topic
+// nothing: the relay registers it again from its last cursor, so the client keeps its join, whose token may have
+// expired since.
 func (t *liveTopic) End(reason string) {
 	t.topics.mu.Lock()
 	defer t.topics.mu.Unlock()
-	t.close(reason, false)
-}
-
-// Lost tells the client the topic errored, so a Phoenix client joins it again. The registration stays, and is
-// registered again from its last cursor once the service is back.
-func (t *liveTopic) Lost() {
-	t.topics.mu.Lock()
-	defer t.topics.mu.Unlock()
-	if t.topics.byTopic[t.topic] != t {
+	l := t.topics
+	if l.byTopic[t.topic] != t {
 		return
 	}
-	t.topics.out.Send(phoenix.Encode(phoenix.Frame{JoinRef: t.joinRef, Ref: t.joinRef, Topic: t.topic,
-		Event: phoenix.Error}))
+	delete(l.byTopic, t.topic)
+	l.out.Send(t.closeFrame(reason))
 }

@@ -53,7 +53,7 @@ func (s *session) joinLive(f phoenix.Frame) {
 		s.out.Send(phoenix.Refuse(f, refusedNoChanges))
 		return
 	}
-	s.live.join(f, cfg.ID, client, startOf(read, join.Cursor), read.Expiry.Sub(s.now()))
+	s.live.join(f, cfg.ID, client, startOf(read, join.Cursor))
 }
 
 // startOf is where a registration starts: after the join's cursor when it gives one, else from the read's snapshot.

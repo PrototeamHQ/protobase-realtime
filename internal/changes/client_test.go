@@ -22,7 +22,6 @@ func newTarget(t *testing.T) *target { return &target{t: t, events: make(chan st
 
 func (g *target) Change(entry json.RawMessage) { g.events <- "change " + string(entry) }
 func (g *target) End(reason string)            { g.events <- "end " + reason }
-func (g *target) Lost()                        { g.events <- "lost" }
 
 func (g *target) next() string {
 	g.t.Helper()
@@ -203,9 +202,7 @@ func TestADroppedConnectionRegistersAgainFromTheLastCursor(t *testing.T) {
 	svc.Play(0, 2)
 	g.change(s, 1, "r1")
 	svc.Drop()
-	if got := g.next(); got != "lost" {
-		t.Fatalf("got %s", got)
-	}
+	g.quiet()
 	// The recording resumes after the first change, as the relay does on its next connection.
 	svc.Play(4, 6)
 	g.change(s, 5, "r2")
@@ -238,7 +235,7 @@ func TestAStoppedClientTellsItsRegistrationsAndTakesNoMore(t *testing.T) {
 	g := newTarget(t)
 	mustRegister(t, c, changestest.App, Start{}, g)
 	c.Close()
-	if got := g.next(); got != "lost" {
+	if got := g.next(); got != "end "+Stopped {
 		t.Fatalf("got %s", got)
 	}
 	if _, err := c.Register(changestest.App, Start{}, g, nil); err != ErrStopped {

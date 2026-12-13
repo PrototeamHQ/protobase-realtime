@@ -50,7 +50,8 @@ func (l *link) run(ctx context.Context) {
 	}()
 }
 
-// halt stops the client for good: its live topics error, and their clients join again on the link that replaced it.
+// halt stops the client for good: its live topics close with changes.Stopped, and their clients read and join again on
+// the link that replaced it.
 func (l *link) halt() {
 	if l.stop == nil {
 		l.client.Close()

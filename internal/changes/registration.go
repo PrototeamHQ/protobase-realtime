@@ -11,11 +11,10 @@ import (
 type Target interface {
 	// Change hands on one entry of a transaction, as the service shaped it, its cursor included.
 	Change(entry json.RawMessage)
-	// End says the service ended the registration, with Gap, Revoked or Refused. The client has dropped it.
+	// End says the registration ended: the service ended it, with Gap, Revoked or Refused, or the client stopped
+	// for good, with Stopped. The client has dropped it. A dropped connection ends nothing: the client registers it
+	// again from its last cursor once the service is back.
 	End(reason string)
-	// Lost says the connection to the service dropped. The client keeps the registration and registers it again
-	// from its last cursor once it is back.
-	Lost()
 }
 
 // Registration is one live query registered with the service. Its fields are guarded by the client's mutex.
@@ -27,8 +26,6 @@ type Registration struct {
 	target Target
 	// sent is set while the current connection holds the registration.
 	sent bool
-	// lost is set once its target was told of a dropped connection, until a connection holds it again.
-	lost bool
 }
 
 type regKey struct{ app, id string }

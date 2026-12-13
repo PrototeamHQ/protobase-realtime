@@ -84,7 +84,7 @@ See [Presence reports](#presence-reports).
   closes it.
 - **Interest.** A client may say what it views in a channel; that only narrows delivery, never grants anything.
 - **Nothing kept.** No history, no replay, no database, no app logic. The only timers and retries the relay runs are
-  those of presence reports, the expiry of live tokens and the reconnects to changes services.
+  those of presence reports and the reconnects to changes services.
 
 <gap>The relay cannot run as several instances sharing connections because clustering is not implemented.</gap>
 <gap>The relay cannot drop a half-open connection that never sends again because liveness checks are not implemented.</gap>
@@ -191,9 +191,9 @@ On `SIGHUP` the relay reads the file again and swaps in the whole new version, w
 watch the file and has no API for configuration, so a changed file takes effect only when the relay gets `SIGHUP`, for
 example with `kill -HUP <pid>`. Apps that are still listed keep their sockets, channels and presence, and use changed
 keys, origins, client events, presence and limits from the next event on. A changes service whose `url` or key changed,
-or that no app names any longer, is disconnected, and its live topics get `phx_error`. A lower `limits.connections` only applies to
-new sockets. Sockets of a removed app close with 1000. If the new file fails to load, the relay rejects it, keeps
-serving the apps it had and writes the reason to stderr.
+or that no app names any longer, is disconnected, and its live topics close with `changes_unavailable`. A lower
+`limits.connections` only applies to new sockets. Sockets of a removed app close with 1000. If the new file fails to
+load, the relay rejects it, keeps serving the apps it had and writes the reason to stderr.
 
 ### Health
 
@@ -498,6 +498,10 @@ passes them on to the app's changes service as they are. So it does with `access
 either kind may carry for the app's changes service, such as a mark of the access rules the read ran under; the relay
 sends it in the register only when the token has one, and refuses a token whose `access` is not a string.
 
+The `exp` bounds only the join: a joined query lasts until one of the ends below, however long ago its token expired,
+so a page never reads again, and wakes a sleeping app, just because its token aged. A join again, with or without a
+cursor, is a new join and needs a token whose `exp` still lies ahead.
+
 An accepted join answers `ok` and registers the query with the app's changes service, from the read's `snapshot`, or,
 when the join gives a `cursor`, after that cursor:
 
@@ -519,15 +523,13 @@ shaped it. Its `cursor` is where the query resumes after it:
 | How                                    | The client gets                                     | Then                                         |
 | -------------------------------------- | --------------------------------------------------- | -------------------------------------------- |
 | The client leaves, or its socket closes, also by `sessions/close` | nothing more                 | The query is unregistered.                    |
-| The token's `exp` passes               | `phx_close` `{"reason": "expired"}`                 | Join again with a fresh token and the last cursor. |
 | The service no longer holds every change since the start | `phx_close` `{"reason": "gap"}`   | Read again, and join with the new token.     |
 | The app revoked the token's session    | `phx_close` `{"reason": "revoked"}`                 | The query is over.                           |
 | The service refused the registration   | `phx_close` `{"reason": "refused"}`                 | Read again; a fresh token may be accepted.   |
-| The connection to the service dropped  | `phx_error`                                         | The relay registers the query again after its last cursor once the service is back. |
+| A reload disconnected the changes service, as its `url` or key changed or no app names it any longer | `phx_close` `{"reason": "changes_unavailable"}` | Read again, and join with the new token. |
+| The connection to the service dropped  | nothing                                             | The relay registers the query again after its last cursor once the service is back, and its changes go on. |
 
-On `phx_error` a Phoenix client joins the topic again with the same params; a join replaces the topic's registration,
-so make the params a function that returns the last cursor beside the token. A join on a topic already joined replaces
-its query in the same way.
+A join on a topic already joined replaces its query, from the join's own token and cursor.
 
 A join is refused with one of these reasons:
 

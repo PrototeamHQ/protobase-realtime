@@ -147,7 +147,7 @@ func TestClosingTheSessionUnregistersItsLiveQueries(t *testing.T) {
 	}
 }
 
-func TestTheTokensExpiryClosesTheTopic(t *testing.T) {
+func TestAJoinedTopicOutlivesItsTokensExpiry(t *testing.T) {
 	svc := changestest.Start(t, "register-cursor")
 	rec := svc.Session()
 	srv := startLive(t, svc)
@@ -156,16 +156,17 @@ func TestTheTokensExpiryClosesTheTopic(t *testing.T) {
 	c.joinLive("live:q", liveToken(t, shop, rec.Register(t, 0), "u1", exp), "", joined("live:q"))
 	svc.Play(0, 2)
 	c.change("live:q", rec, 1, "r1")
-	if got := c.next(); got != liveClosed("live:q", "expired") {
+	time.Sleep(time.Until(exp))
+	svc.Play(2, 3)
+	c.change("live:q", rec, 2, "r1")
+	c.send(`["1","2","live:q","phx_leave",{}]`)
+	if got := c.next(); got != `["1","2","live:q","phx_reply",{"response":{},"status":"ok"}]` {
 		t.Fatalf("got %s", got)
-	}
-	if time.Now().Before(exp) {
-		t.Fatal("the topic closed before its token expired")
 	}
 	svc.Play(3, 4)
 }
 
-func TestALostServiceErrorsTheTopicAndTheRelayRegistersItAgain(t *testing.T) {
+func TestALostServiceKeepsTheClientsJoinAndTheRelayRegistersItAgain(t *testing.T) {
 	svc := changestest.Start(t, "register-cursor")
 	rec := svc.Session()
 	srv := startLive(t, svc)
@@ -174,10 +175,8 @@ func TestALostServiceErrorsTheTopicAndTheRelayRegistersItAgain(t *testing.T) {
 	svc.Play(0, 2)
 	c.change("live:q", rec, 1, "r1")
 	svc.Drop()
-	if got := c.next(); got != `["1","1","live:q","phx_error",{}]` {
-		t.Fatalf("got %s", got)
-	}
-	// On its next connection the relay registers the topic again after its last change.
+	// On its next connection the relay registers the topic again after its last change; the client, told nothing,
+	// gets it on the join it holds.
 	svc.Play(4, 6)
 	c.change("live:q", rec, 5, "r2")
 }

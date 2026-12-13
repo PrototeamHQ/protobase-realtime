@@ -133,7 +133,7 @@ func (c *Client) taken(q queued) {
 
 // Run connects and serves the connection until ctx ends, connecting again after each drop. A failed connection waits
 // as presence reports do: twice as long as the last, from a second up to a minute. Once ctx ends, the client stops:
-// every registration is told it lost the connection and is dropped, so its client joins again elsewhere.
+// every registration ends with Stopped, so its client reads and joins again elsewhere.
 func (c *Client) Run(ctx context.Context) {
 	defer c.Close()
 	var b backoff.Backoff
@@ -157,21 +157,19 @@ func (c *Client) Run(ctx context.Context) {
 	}
 }
 
-// Close stops a client that does not run, or whose Run's context ended, for good. Every registration is dropped, and
-// told it lost the connection unless it was told already.
+// Close stops a client that does not run, or whose Run's context ended, for good. Every registration is dropped and
+// ends with Stopped.
 func (c *Client) Close() {
 	c.mu.Lock()
 	c.closed = true
-	var lost []Target
+	var ended []Target
 	for _, r := range c.regs {
-		if !r.lost {
-			lost = append(lost, r.target)
-		}
+		ended = append(ended, r.target)
 	}
 	clear(c.regs)
 	c.mu.Unlock()
-	for _, t := range lost {
-		t.Lost()
+	for _, t := range ended {
+		t.End(Stopped)
 	}
 }
 
@@ -196,9 +194,7 @@ func (c *Client) connect(ctx context.Context) (healthy bool, err error) {
 	err = c.read(connCtx, ws)
 	drop()
 	<-written
-	for _, t := range c.detach() {
-		t.Lost()
-	}
+	c.detach()
 	if errors.Is(err, errMessage) {
 		ws.Close(websocket.StatusPolicyViolation, "invalid message")
 		return false, fmt.Errorf("changes service %s: %w", c.ID, err)
@@ -232,24 +228,19 @@ func (c *Client) attach(out chan queued, drop context.CancelFunc) [][]byte {
 	replay := make([][]byte, 0, len(c.regs))
 	for _, r := range c.regs {
 		replay = append(replay, registerMessage(r.app, r.id, r.start))
-		r.sent, r.lost = true, false
+		r.sent = true
 	}
 	return replay
 }
 
-// detach forgets a dropped connection and returns the targets of the registrations it held.
-func (c *Client) detach() []Target {
+// detach forgets a dropped connection; its registrations wait for the next one.
+func (c *Client) detach() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.out, c.drop, c.waiting = nil, nil, nil
-	var held []Target
 	for _, r := range c.regs {
-		if r.sent {
-			r.sent, r.lost = false, true
-			held = append(held, r.target)
-		}
+		r.sent = false
 	}
-	return held
 }
 
 // write writes replay, then the queue, until ctx ends or a write fails.

@@ -152,7 +152,7 @@ func TestOpenReturnsTheReadUnread(t *testing.T) {
 	if read.Access != "rules-3f9a" {
 		t.Fatalf("got access %q", read.Access)
 	}
-	if read.Session != "s1" || read.Anonymous || !read.Expiry.Equal(expiresAt) {
+	if read.Session != "s1" || read.Anonymous {
 		t.Fatalf("got %+v", read)
 	}
 }
@@ -181,7 +181,7 @@ func TestOpenTellsAVisitorsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !read.Anonymous || read.Session != "" || !read.Expiry.Equal(expiresAt) {
+	if !read.Anonymous || read.Session != "" {
 		t.Fatalf("got %+v", read)
 	}
 }

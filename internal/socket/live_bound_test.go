@@ -14,7 +14,6 @@ type idle struct{}
 
 func (idle) Change(json.RawMessage) {}
 func (idle) End(string)             {}
-func (idle) Lost()                  {}
 
 func TestAJoinPastTheAppsWaitingRegistrationsIsRateLimited(t *testing.T) {
 	svc := changestest.Start(t, "register-snapshot")

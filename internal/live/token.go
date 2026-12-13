@@ -43,8 +43,7 @@ type claims struct {
 }
 
 // Read is what an opened token says of its read: the subscriptions, fields, snapshot and access as the token holds
-// them (access is empty when the token has none), the session that revokes it, or that it is a visitor's, and when it
-// expires.
+// them (access is empty when the token has none), the session that revokes it, or that it is a visitor's.
 type Read struct {
 	Subs      json.RawMessage
 	Fields    json.RawMessage
@@ -52,7 +51,6 @@ type Read struct {
 	Access    string
 	Session   string
 	Anonymous bool
-	Expiry    time.Time
 }
 
 // Key derives the 256-bit key live tokens are sealed with from a ticket key: HKDF-SHA-256 without salt.
@@ -85,7 +83,7 @@ func Open(raw string, ticketKeys []string, s Socket, now time.Time) (Read, error
 		return Read{}, ErrInvalid
 	}
 	return Read{Subs: own.Subs, Fields: own.Fields, Snapshot: own.Snapshot, Access: own.Access,
-		Session: own.Session, Anonymous: own.Anonymous, Expiry: std.Expiry.Time()}, nil
+		Session: own.Session, Anonymous: own.Anonymous}, nil
 }
 
 func decrypt(jwe *jwt.JSONWebToken, ticketKeys []string, out ...any) bool {
