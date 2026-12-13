@@ -84,3 +84,12 @@ func TestLiveTopicIsNotJoinedAfterARefusal(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestARegistrationStartsWithTheTokensAccess(t *testing.T) {
+	read := live.Read{Subs: []byte(`[]`), Snapshot: []byte(`"894:896:894"`), Access: "rules-3f9a", Anonymous: true}
+	for _, cursor := range []string{"", "c1"} {
+		if got := startOf(read, cursor); got.Access != "rules-3f9a" || !got.Anonymous {
+			t.Fatalf("cursor %q: got %+v", cursor, got)
+		}
+	}
+}

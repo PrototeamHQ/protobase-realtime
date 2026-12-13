@@ -39,14 +39,16 @@ type claims struct {
 	Subs      json.RawMessage `json:"subs"`
 	Fields    json.RawMessage `json:"fields"`
 	Snapshot  json.RawMessage `json:"snapshot"`
+	Access    string          `json:"access"`
 }
 
-// Read is what an opened token says of its read: the subscriptions, fields and snapshot as the token holds them, the
-// session that revokes it, or that it is a visitor's.
+// Read is what an opened token says of its read: the subscriptions, fields, snapshot and access as the token holds
+// them (access is empty when the token has none), the session that revokes it, or that it is a visitor's.
 type Read struct {
 	Subs      json.RawMessage
 	Fields    json.RawMessage
 	Snapshot  json.RawMessage
+	Access    string
 	Session   string
 	Anonymous bool
 }
@@ -80,8 +82,8 @@ func Open(raw string, ticketKeys []string, s Socket, now time.Time) (Read, error
 	if !forSocket(std.Subject, own, s) {
 		return Read{}, ErrInvalid
 	}
-	return Read{Subs: own.Subs, Fields: own.Fields, Snapshot: own.Snapshot, Session: own.Session,
-		Anonymous: own.Anonymous}, nil
+	return Read{Subs: own.Subs, Fields: own.Fields, Snapshot: own.Snapshot, Access: own.Access,
+		Session: own.Session, Anonymous: own.Anonymous}, nil
 }
 
 func decrypt(jwe *jwt.JSONWebToken, ticketKeys []string, out ...any) bool {

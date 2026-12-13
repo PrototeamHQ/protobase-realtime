@@ -58,7 +58,8 @@ func (s *session) joinLive(f phoenix.Frame) {
 
 // startOf is where a registration starts: after the join's cursor when it gives one, else from the read's snapshot.
 func startOf(read live.Read, cursor string) changes.Start {
-	start := changes.Start{Subs: read.Subs, Fields: read.Fields, Session: read.Session, Anonymous: read.Anonymous}
+	start := changes.Start{Subs: read.Subs, Fields: read.Fields, Access: read.Access, Session: read.Session,
+		Anonymous: read.Anonymous}
 	if cursor != "" {
 		start.Cursor = cursor
 		return start

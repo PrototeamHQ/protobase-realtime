@@ -494,7 +494,9 @@ the key, without salt, with the info `protobase live token`. The relay opens it 
 app and that `exp` lies ahead. A person's token must name the socket's person in `sub` and its sign-in session in
 `sid`, so a copied token is useless on another socket. A visitor's token has `anonymous: true`, no `sub` and no `sid`,
 and joins only on an anonymous socket. The read's `subs`, `fields` and `snapshot` are not the relay's to read: it
-passes them on to the app's changes service as they are.
+passes them on to the app's changes service as they are. So it does with `access`, an optional string a token of
+either kind may carry for the app's changes service, such as a mark of the access rules the read ran under; the relay
+sends it in the register only when the token has one, and refuses a token whose `access` is not a string.
 
 The `exp` bounds only the join: a joined query lasts until one of the ends below, however long ago its token expired,
 so a page never reads again, and wakes a sleeping app, just because its token aged. A join again, with or without a

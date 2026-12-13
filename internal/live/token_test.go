@@ -140,7 +140,7 @@ func TestOpenReturnsTheReadUnread(t *testing.T) {
 	key := Key(otherKey)
 	subs := []map[string]any{{"resource": "messages", "where": map[string]any{"eq": []any{"channel_id", "xyz"}}}}
 	token := seal(t, key, jose.A256GCM, map[string]any{"iss": "chat", "sub": "u1", "sid": "s1", "exp": expiresAt.Unix(),
-		"subs": subs, "fields": []string{"body"}, "snapshot": "894:896:894"})
+		"subs": subs, "fields": []string{"body"}, "snapshot": "894:896:894", "access": "rules-3f9a"})
 	read, err := Open(token, []string{otherKey}, person, issuedAt)
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +149,29 @@ func TestOpenReturnsTheReadUnread(t *testing.T) {
 		string(read.Fields) != `["body"]` || string(read.Snapshot) != `"894:896:894"` {
 		t.Fatalf("got %s %s %s", read.Subs, read.Fields, read.Snapshot)
 	}
+	if read.Access != "rules-3f9a" {
+		t.Fatalf("got access %q", read.Access)
+	}
 	if read.Session != "s1" || read.Anonymous {
 		t.Fatalf("got %+v", read)
+	}
+}
+
+func TestOpenTakesAVisitorsAccessAndRefusesOneThatIsNoString(t *testing.T) {
+	key := Key(otherKey)
+	token := seal(t, key, jose.A256GCM, map[string]any{"iss": "chat", "anonymous": true, "exp": expiresAt.Unix(),
+		"access": "rules-3f9a"})
+	read, err := Open(token, []string{otherKey}, visitor, issuedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Access != "rules-3f9a" || !read.Anonymous {
+		t.Fatalf("got %+v", read)
+	}
+	token = seal(t, key, jose.A256GCM, map[string]any{"iss": "chat", "anonymous": true, "exp": expiresAt.Unix(),
+		"access": map[string]any{"rules": 3}})
+	if _, err := Open(token, []string{otherKey}, visitor, issuedAt); err != ErrInvalid {
+		t.Fatalf("%v, want ErrInvalid", err)
 	}
 }
 
